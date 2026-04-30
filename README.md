@@ -1,94 +1,109 @@
-# Louyse — Plataforma Lava Jato LM
+# Louyse — Plataforma operacional para lava-jato
 
-Solução de referência que une **banco PostgreSQL** (domínio + LGPD) e **API FastAPI** com **portal web** integrado: operação da equipe, agendamento pelo cliente e fluxo de **PIX** com regras definidas no servidor.
+Sistema web integrado (**portal + API**) para **agendamento com pagamento em duas etapas**, **dashboard do dono**, **rotina dos funcionários** e **portal do cliente**, com dados em **PostgreSQL** e regras de negócio no servidor (**FastAPI**).
 
----
-
-## Por que usar
-
-- **Operação em um só lugar**: dashboard, agenda com liberação de horários e visão do cliente.
-- **Agendamento inteligente**: duração pela **matriz de tempo** (serviço × categoria do veículo), janela comercial em **America/Sao_Paulo** (8h–18h), respeitando **ocupação e bloqueios por baia**.
-- **Segurança de demonstração evoluída**: **JWT**, senha com **bcrypt**, rotas com **perfil** (admin, funcionário, cliente) e **dados filtrados no backend** por sessão.
-- **PIX de taxa de agendamento**: valor **fixo configurável** (padrão **R$ 10,00**), aplicado no servidor independentemente do que o front enviar.
-- **Base alinhada à LGPD**: consentimento com carimbo de tempo, anonimização referencial, view mascarada e rotinas SQL de hardening.
+Este repositório contém código-fonte, scripts de migração, instruções de **uso local**, **implantação em nuvem** e uma **orientação objetiva para demonstração ao solicitante do software**.
 
 ---
 
-## Publicar online (link estável)
+## Resumo para quem vai avaliar ou receber o produto
 
-Guia passo a passo: **[DEPLOY.md](DEPLOY.md)** — Postgres na **Neon**, app na **Render** (`Dockerfile` + `render.yaml`). A URL pública fica no painel do Render (`https://…onrender.com`).
+- **Um único endereço** na internet (`https://…onrender.com` após implantação) abre **a mesma tela de login** para todos os perfis; o que muda é o menu e as permissões **depois** do login conforme **administrador**, **funcionário** ou **cliente**.
+- **Segurança por perfil (JWT)** no backend: cada perfil só consulta ou altera dados permitidos pela regra do negócio.
+- Fluxo típico: cliente agenda e paga uma **taxa simbólica de reserva**; a equipe executa na ordem da agenda/Kanban; ao final há **liquidação do valor restante** do serviço (valores vindos das tabelas, não apenas do texto da tela).
+- Demonstração técnica detalhada da infraestrutura: **[DEPLOY.md](DEPLOY.md)**.
 
 ---
 
-## Início rápido (ambiente local)
+## Como acessar a versão publicada na internet
+
+1. Confirme que o serviço foi implantado (**Render**, ou servidor equivalente) e que o painel indica execução ativa (**Live**).
+2. Utilize o endereço público contratado, no formato **`https://<nome-do-servico>.onrender.com`** (o domínio exato aparece **no próprio painel do Render**, em **Web Service**).
+3. Teste rápido de disponibilidade: abra **`/health`** nesse mesmo host (por exemplo `https://…onrender.com/health`). Resposta esperada indica API no ar.
+4. A **página inicial** (`/`) é o **portal único**. O **Swagger** da API está em **`/docs`** (útil para suporte técnico).
+5. Planos gratuitos frequentemente **suspendem instâncias** após período sem acesso — o primeiro acesso após a pausa pode levar alguns segundos para “aquecer”; isso não indica erro de projeto, e sim comportamento da hospedagem.
+
+Detalhes de **Neon (banco Postgres)** + **Render (aplicação)** + variáveis de ambiente ficam centralizadas em **[DEPLOY.md](DEPLOY.md)**.
+
+---
+
+## Perfis do sistema — o que cada um faz após login
+
+| Perfil | Para quem é | O que a pessoa faz no sistema |
+|--------|---------------|-------------------------------|
+| **Administrador** | Dono / gestão da lava-jato | Visão consolidada: **financeiro**, **relatórios analíticos** (período configurável no dashboard), **Kanban da equipe no dia**, **configuração da loja** (horizonte da agenda e intervalo de slot), cadastro ou ajuste de **tipos de lavagem**, **baias**. Pode também acompanhar a **agenda geral**, atribuir serviços a funcionários e avançar o fluxo operacional dentro das regras de status (**sem regressão**: o pedido não volta de etapa). |
+| **Funcionário** | Quem opera os carros na prática | **Kanban próprio** com trabalhos do período e **métricas** (lavagens realizadas e agendadas, tipos e modelos mais frequentes sobre janelas passadas configuráveis), **agenda** com filtros e busca, alteração de estado dos trabalhos até conclusão e **PIX final** tratado quando o cliente paga pelo portal. |
+| **Cliente** | Motorista utilizador do lava-jato | **Agendar** pela matriz de durações e ocupação das baias, gerenciar veículos, acompanhar **lista de agendamentos** com filtros, usar **PIX** para **taxa de agendamento** e posteriormente para o **valor restante** do serviço (resumo sempre alinhado ao backend). Também há **cadastro** na própria tela inicial. |
+
+Complemento técnico (rotas REST): todas as chamadas ficam sob o prefixo **`/api`**, conforme **`/docs`**.
+
+---
+
+## Credenciais de demonstração *(ambiente já preparado no banco)*
+
+Após **`python scripts/seed_demo.py`** contra o mesmo banco que a aplicação usa (uso local típico, ou comando equivalente contra o Postgres da hospedagem, **uma vez**, para popular dados fictícios), podem-se usar estas contas apenas para **aula/showcase** — **não são contas corporativas reais**:
+
+| Função típica de teste | E-mail exemplo | Senha |
+|------------------------|----------------|--------|
+| **Administrador / dono** | `admin@louyse.com.br` | `123456` |
+| **Funcionário líder de equipe** | `funcionario@louyse.com.br` | `123456` |
+| **Outros funcionários demo** | `func02@louyse.com.br` … `func05@louyse.com.br` | `123456` |
+| **Cliente demo** | `cliente@louyse.com.br` e também `cliente.maria@…`, `cliente.joao@…`, `cliente.ana@…` (domínio `louyse.com.br`) | `123456` |
+
+Para **troca integral de usuários fictícios** ou produção estrita sem seed, usar **cadastro do cliente** pela tela e fluxos administrativos adequados aos seus próprios processos internos — o seed é opcional para **cenário pré-preenchido**.
+
+---
+
+## Atualização do projeto no Git e envio à nuvem
+
+Para quem mantém ou evolui o código e precisa disponibilizar versão atualizada aos demais intervenientes ou à hospedagem conectada ao **GitHub**:
+
+```text
+git clone https://github.com/<sua-org>/louyse.git   # na primeira cópia (troque pela URL real do fork/repositório)
+cd louyse
+# … alterações no código …
+git add .
+git commit -m "descrição curta das mudanças"
+git push                                             # atualiza GitHub → Render costuma redesplegar só
+```
+
+Credenciais e host do Git (GitHub/GitLab/etc.) ficam aos cuidados de cada organização. O arquivo **`.env` local não deve ir para o Git** (use `.env.example` como modelo apenas com campos esperados).
+
+---
+
+## Publicar ou reproduzir online (infraestrutura)
+
+Guia ponta-a-ponta: **[DEPLOY.md](DEPLOY.md)** — **Postgres Neon** + **Render** (`Dockerfile`, `render.yaml`), variáveis `DATABASE_URL`, `JWT_SECRET` e observação importante: **`JWT_EXPIRE_MINUTES` deve ser um número inteiro (ex.: `720`), nunca um segredo alfanumérico**.
+
+---
+
+## Início rápido (equipe desenvolvimento — ambiente local)
 
 | Passo | Ação |
 |--------|------|
-| 1 | Copie `.env.example` para `.env` e informe `DATABASE_URL` e `JWT_SECRET` (em produção, use segredo longo e exclusivo). |
-| 2 | Suba o PostgreSQL: `docker compose up -d` |
-| 3 | Instale o projeto: `python -m pip install -e .` |
-| 4 | Aplique o schema: `python scripts/bootstrap_db.py` |
-| 5 | (Opcional) Dados demo: `python scripts/seed_demo.py` → senha **123456** para todos os usuários demo. Se aparecer *Credenciais inválidas* no login, rode o seed de novo (ele reaplica o hash bcrypt). |
-| 6 | Suba a API na **porta 8010** (padrão do projeto e do `scripts/smoke_test_api.py`; evita ficar com duas instâncias em 8000 e 8010): `python -m uvicorn app.main:app --host 127.0.0.1 --port 8010 --reload --reload-dir app`, ou **`scripts/run_api.bat`** / **`powershell -File scripts/run_api.ps1`** → [Swagger](http://127.0.0.1:8010/docs) · [Portal](http://127.0.0.1:8010/) |
+| 1 | Copie `.env.example` para `.env` e informe `DATABASE_URL`, `JWT_SECRET` (longo em produção) e opcionais. |
+| 2 | Postgres local: por exemplo **`docker compose up -d`** (se houver compose no projeto) ou Postgres instalado manualmente. |
+| 3 | `python -m pip install -e .` |
+| 4 | `python scripts/bootstrap_db.py` |
+| 5 | (Opcional cenário demo) `python scripts/seed_demo.py` — senhas demo indicadas na tabela deste README para `louyse.com.br`. |
+| 6 | Servidor recomendado: `python -m uvicorn app.main:app --host 127.0.0.1 --port 8010 --reload --reload-dir app` ou **`scripts/run_api.bat`** / **`powershell -File scripts/run_api.ps1`** — portal `http://127.0.0.1:8010/` · Swagger `/docs`. |
 
-**Servidor único**: antes de subir de novo, encerre instâncias antigas — no PowerShell: `powershell -File scripts/stop_uvicorn_louyse.ps1` (fecha só processos `uvicorn` … `app.main:app`).
-
-**Login “credenciais inválidas”**: use o e-mail **`admin@louyse.com.br`** (ou `funcionario@` / `cliente@` no mesmo domínio) com senha **`123456`**. Depois de puxar alterações no código, rode de novo **`python -m pip install -e .`** e **`python scripts/seed_demo.py`** até o seed terminar sem traceback (ele grava os hashes bcrypt no Postgres).
+**Evitar dois Uvicorns** em portas diferentes: antes de novo start, opcional **`powershell -File scripts/stop_uvicorn_louyse.ps1`**.
 
 ---
 
-## Portal web (demo)
+## Portal web *(comportamento resumido após login)*
 
-Após login, a experiência muda pelo perfil:
-
-- **Administrador / Funcionário**: dashboard operacional com agenda em tempo real.  
-  - **Admin (dono)**: dashboard unificado com kanban da equipe, financeiro e relatorios graficos (60 dias), atraso em aberto, cadastro de tipos e ajuste de baias/config da loja.
-  - **Funcionario**: kanban proprio com troca de status, metricas visuais (feitas hoje, agendadas hoje, modelos e tipos mais frequentes) e agenda com filtros/pesquisa.
-- **Cliente**: início, novo agendamento (horários sugeridos com **baia** quando existirem no banco), **PIX** (taxa exibida como fixa **R$ 10,00**) e lista de agendamentos.
-
-Os atalhos *Admin*, *Funcionário* e *Cliente* na tela de login preenchem os e-mails demo após rodar `seed_demo.py`.
+- **Administrador**: dashboard único (**financeiro + relatórios + Kanban da equipe hoje**), tipos de lavagem, configuração e baias, agenda ampla com filtros.
+- **Funcionário**: Kanban individual, métricas, agenda com filtros/pesquisa.
+- **Cliente**: agendar (tipo de serviço, dados do veículo, dia/slots), PIX conforme estado do agendamento, lista consolidada na área inicial do cliente.
 
 ---
 
-## API em resumo
+## API *(visão rápida)*
 
-Todas as rotas sob `/api` exigem **Bearer token** nos endpoints protegidos, exceto **`POST /api/auth/login`** e **`POST /api/auth/cadastro`**.
-
-**Autenticação e cliente**
-
-- `POST /api/auth/login` · `POST /api/auth/cadastro`
-- `GET /api/clientes/me` (cliente autenticado)
-- `GET` / `POST /api/clientes` (equipe)
-
-**Cadastros auxiliares**
-
-- `GET` / `POST /api/veiculos` · `GET /api/tipos-lavagem` · `POST` / `PATCH /api/tipos-lavagem` e `.../{id}` (somente **admin**)
-- `GET /api/baias` (equipe) · `POST /api/baias` (somente **admin**)
-- `GET` / `PATCH /api/config-loja` (**horizonte da agenda** e intervalo de slots por loja)
-
-**Agenda e operação**
-
-- `GET /api/agendamentos/horarios-disponiveis`
-- `POST /api/agendamentos` (cliente: só si; admin/funcionário: também em nome do cliente)
-- `GET /api/agendamentos` · `GET /api/agendamentos/painel` · `PATCH /api/agendamentos/{id}/status`
-- `GET` / `POST /api/agenda/bloqueios`
-
-**Pagamentos e visão gerencial**
-
-- `POST /api/pagamentos` · `GET /api/pagamentos`
-- `GET /api/dashboard/resumo` · `GET /api/relatorios/servicos` · `GET /api/caixa/fila`
-- `GET /api/admin/financeiro/resumo` · `GET /api/admin/analytics/resumo?dias=60`
-- `GET /api/funcionario/me/kanban` · `GET /api/funcionario/me/metricas?dias=60`
-
-**Notificações**
-
-- `GET /api/notificacoes` · `PATCH /api/notificacoes/{id}`
-
-**Sistema**
-
-- `GET /health` (fora do prefixo `/api`)
-
-A documentação interativa em `/docs` reflete sempre o estado atual das rotas e modelos.
+Todas as rotas sob `/api` utilizam header **Bearer** nos pontos protegidos, salvo **`POST /api/auth/login`** e **`POST /api/auth/cadastro`**.
+Referência sempre atualizada: **`/docs`**.
 
 ---
 
@@ -96,47 +111,32 @@ A documentação interativa em `/docs` reflete sempre o estado atual das rotas e
 
 | Arquivo | Conteúdo |
 |---------|-----------|
-| `sql/001_initial_schema.sql` | Modelo principal (usuários, clientes, veículos, agenda, pagamentos, etc.) |
-| `sql/002_security_hardening.sql` | LGPD, triggers de `updated_at`, funções de anonimização |
-| `sql/003_baias_bloqueios_notificacoes.sql` | Baias, bloqueios de agenda e notificações |
+| `sql/001_initial_schema.sql` | Modelagem principal |
+| `sql/002_security_hardening.sql` | LGPD, anonimização, triggers |
+| `sql/003_baias_bloqueios_notificacoes.sql` | Baias, bloqueios, notificações |
+| `sql/004_equipe_atribuicao_config.sql` | Equipe atribuída e loja configurável |
 
-O script `scripts/bootstrap_db.py` aplica migrações de forma **idempotente** (`Applied` · `Adopted` · `Skipped` conforme `schema_migrations`).
+`scripts/bootstrap_db.py` aplica de forma **idempotente**.
 
 ---
 
 ## Qualidade e validação
 
-**Atenção:** os testes sob `tests/` (incluem `test_database_security.py` e **`test_payment_restante_taxa.py`**) fazem **`TRUNCATE`** nas mesmas tabelas antes de cada caso. Neon e outros hosts remotos são **ignorados automaticamente**, salvo `ALLOW_REMOTE_DB_TESTS=1`. Para desenvolvimento com Neon, não use o mesmo banco do portal; prefira Postgres local ou rode só `seed_demo.py` depois.
+Testes sob `tests/` executam **`TRUNCATE`**; em banco **remoto** reconhecido eles são **ignorados** salvo `ALLOW_REMOTE_DB_TESTS=1`.
 
 ```text
 python -m pytest tests/
-python scripts/smoke_test_db.py
-python scripts/smoke_test_api.py
-```
-
-O smoke da API espera servidor em **`127.0.0.1:8010`** e usuário admin demo com bcrypt (após `seed_demo.py`). Ajuste a URL em `scripts/smoke_test_api.py` se usar outra porta.
-
-**Venv no Windows**: `python -m venv venv` → `.\venv\Scripts\Activate.ps1` → `pip install -e .` e deps de teste: `pip install pytest httpx` (o `TestClient` do FastAPI exige `httpx`).
-
----
-
-## Estrutura útil para o time
-
-```text
-app/
-  api/routes.py    # Contrato HTTP e regras de negócio expostas
-  main.py          # FastAPI + frontend estático
-  models/          # Entidades e enums
-  security.py      # JWT e hash de senha
-sql/               # Migrações versionadas
-scripts/           # Bootstrap, seed e smokes
-tests/             # Postgres (truncate): segurança LGPD + pagamento final menos taxa
+python scripts/smoke_test_db.py          # servidor e DB já disponíveis
+python scripts/smoke_test_api.py         # API esperada em 127.0.0.1:8010 após seed demo
+pip install pytest httpx                 # onde se usa TestClient nos testes
 ```
 
 ---
 
-## Variáveis de ambiente (referência)
+## Variáveis de ambiente *(referência)*
 
-Definidas em `.env` a partir do exemplo do repositório: `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRE_MINUTES` e `PIX_TAXA_AGENDAMENTO` (padrão **10.00**).
+`DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRE_MINUTES` (inteiro), `PIX_TAXA_AGENDAMENTO` — ver `.env.example`.
 
-Para **demonstração comercial**, mantenha o Swagger e o portal em rede confiável; em **produção**, troque segredos, HTTPS e integrações reais de pagamento.
+---
+
+Para **uso comercial com dados sensíveis reais**: substituir credenciais, HTTPS gerenciado, políticas de LGPD próprias e integração de PIX real conforme o provedor de pagamentos escolhido.
