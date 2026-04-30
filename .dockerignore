@@ -1,0 +1,11 @@
+venv/
+.git/
+.github/
+.idea/
+.cursor/
+*.pyc
+__pycache__/
+.pytest_cache/
+tests/
+*.egg-info/
+dist/

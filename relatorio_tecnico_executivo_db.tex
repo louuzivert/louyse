@@ -1,0 +1,223 @@
+\documentclass[12pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[brazil]{babel}
+\usepackage{geometry}
+\usepackage{longtable}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+
+\geometry{margin=2.5cm}
+\setlist[itemize]{noitemsep, topsep=4pt}
+\setlist[enumerate]{noitemsep, topsep=4pt}
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection.}{0.5em}{}
+
+\title{Relat\'orio T\'ecnico-Executivo\\Arquitetura e Base de Dados}
+\author{Projeto Lava Jato LM}
+\date{\today}
+
+\begin{document}
+\maketitle
+\tableofcontents
+\newpage
+
+\section{Resumo executivo para o dono}
+Este documento apresenta o estado atual da solu\c{c}\~ao de dados da Lava Jato LM em linguagem clara para decis\~ao de neg\'ocio, preservando profundidade t\'ecnica para orientar os pr\'oximos investimentos.
+
+\subsection{Problema de neg\'ocio atendido}
+A opera\c{c}\~ao depende de agendamento, execu\c{c}\~ao de servi\c{c}os e recebimento com rastreabilidade. O banco foi modelado para dar suporte a esse ciclo fim a fim, incluindo:
+\begin{itemize}
+  \item cadastro de clientes e ve\'iculos;
+  \item cat\'alogo de tipos de lavagem e matriz de tempo;
+  \item controle de agendamentos e pagamentos;
+  \item trilha de auditoria para eventos sens\'iveis.
+\end{itemize}
+
+\subsection{O que j\'a est\'a pronto}
+\begin{itemize}
+  \item Esquema relacional principal completo com chaves, constraints, \textit{indexes} e tipos enumerados.
+  \item Hardening com \textit{trigger} padr\~ao para \texttt{updated\_at}.
+  \item Controles LGPD implementados diretamente no banco:
+  \begin{itemize}
+    \item consentimento com \textit{timestamp} obrigat\'orio;
+    \item anonimiza\c{c}\~ao referencial por fun\c{c}\~ao SQL;
+    \item vis\~ao segura com mascaramento de dados pessoais.
+  \end{itemize}
+  \item Processo de aplica\c{c}\~ao de schema idempotente com rastreio em \texttt{schema\_migrations}.
+  \item Testes automatizados para regras de seguran\c{c}a e \textit{smoke test} ponta a ponta.
+\end{itemize}
+
+\subsection{Benef\'icios imediatos e riscos residuais}
+\textbf{Benef\'icios imediatos}
+\begin{itemize}
+  \item Base de dados consistente, audit\'avel e preparada para crescimento de opera\c{c}\~ao.
+  \item Redu\c{c}\~ao de risco regulat\'orio com mecanismos LGPD por padr\~ao.
+  \item Onboarding t\'ecnico simplificado por scripts de bootstrap e valida\c{c}\~ao.
+\end{itemize}
+
+\textbf{Riscos residuais}
+\begin{itemize}
+  \item Depend\^encia de execu\c{c}\~ao disciplinada dos scripts em novos ambientes.
+  \item Necessidade de evoluir para governan\c{c}a formal de migra\c{c}\~oes de longo prazo.
+  \item Falta, neste escopo, de pol\'iticas operacionais completas de backup, monitoramento e DR.
+\end{itemize}
+
+\section{Conceito da solu\c{c}\~ao}
+\subsection{Vis\~ao do sistema (camadas e responsabilidades)}
+A solu\c{c}\~ao adota separa\c{c}\~ao em camadas:
+\begin{itemize}
+  \item \textbf{Aplicativo/API}: orquestra regras de neg\'ocio e chama persist\^encia.
+  \item \textbf{Dom\'inio}: representa entidades e fluxo operacional (cliente, ve\'iculo, agendamento, pagamento).
+  \item \textbf{Banco PostgreSQL}: garante integridade transacional, seguran\c{c}a e rastreabilidade.
+\end{itemize}
+
+\subsection{Papel do banco no fluxo operacional}
+O banco n\~ao \'e apenas armazenamento: ele faz valida\c{c}\~oes cr\'iticas de consist\^encia (janela de hor\'ario, valor positivo, unicidade, relacionamento), aplica prote\c{c}\~oes LGPD e registra evid\^encias para auditoria.
+
+\section{Arquitetura t\'ecnica (did\'atica)}
+\subsection{Fluxo \texttt{API -> dom\'inio -> banco}}
+\begin{enumerate}
+  \item A API recebe solicita\c{c}\~ao de cadastro/agendamento/pagamento.
+  \item O dom\'inio prepara dados e regras de processo.
+  \item O banco aplica constraints e persiste em transa\c{c}\~ao.
+  \item Eventos relevantes podem ser escritos em \texttt{auditoria\_eventos}.
+  \item Consultas seguras podem usar \texttt{vw\_clientes\_mascarados}.
+\end{enumerate}
+
+\subsection{Esquema visual executivo (vertical)}
+\begin{figure}[h!]
+\centering
+\begin{tikzpicture}[
+    node distance=0.8cm,
+    box/.style={draw, rounded corners, align=center, minimum width=8.8cm, minimum height=1.1cm, font=\small},
+    smallbox/.style={draw, rounded corners, align=left, minimum width=8.8cm, minimum height=1.6cm, font=\footnotesize},
+    arrow/.style={-{Stealth[length=2.5mm]}, thick}
+]
+\node[box, fill=blue!8] (app) {\textbf{Canal de atendimento}\\Cliente/App + API};
+\node[box, fill=blue!12, below=of app] (domain) {\textbf{N\'ucleo de opera\c{c}\~ao}\\Regras de agendamento, servi\c{c}o e pagamento};
+\node[smallbox, fill=green!8, below=of domain] (db) {\textbf{Banco de dados PostgreSQL}\\
+users, clientes, veiculos, tipos\_lavagem, matriz\_tempo\_servico, agendamentos, pagamentos, auditoria\_eventos};
+\node[smallbox, fill=orange!10, below=of db] (sec) {\textbf{Seguran\c{c}a e LGPD}\\
+consentimento com data, view mascarada, anonimiza\c{c}\~ao referencial, trigger de \texttt{updated\_at}};
+\node[box, fill=gray!12, below=of sec] (ops) {\textbf{Opera\c{c}\~ao e confian\c{c}a}\\bootstrap idempotente + testes autom\'aticos + smoke test};
+
+\draw[arrow] (app) -- node[right, font=\footnotesize] {solicita\c{c}\~oes} (domain);
+\draw[arrow] (domain) -- node[right, font=\footnotesize] {transa\c{c}\~oes} (db);
+\draw[arrow] (db) -- node[right, font=\footnotesize] {prote\c{c}\~ao de dados} (sec);
+\draw[arrow] (sec) -- node[right, font=\footnotesize] {evid\^encias} (ops);
+\end{tikzpicture}
+\caption{Vis\~ao comercial da arquitetura e da base de dados, otimizada para leitura em p\'agina vertical.}
+\end{figure}
+
+\section{Esquema do banco de dados (detalhado)}
+\subsection{Entidades, campos cr\'iticos, chaves e \'indices}
+\begin{longtable}{>{\raggedright\arraybackslash}p{3cm} >{\raggedright\arraybackslash}p{4.2cm} >{\raggedright\arraybackslash}p{3cm} >{\raggedright\arraybackslash}p{4.8cm}}
+\toprule
+\textbf{Tabela} & \textbf{Objetivo} & \textbf{Chave principal} & \textbf{Pontos cr\'iticos / \'Indices} \\
+\midrule
+\endhead
+users & Identidade e perfil de acesso & id (UUID textual) & \texttt{email} \'unico; \texttt{role} enum; \texttt{is\_active}; \textit{timestamps}. \\
+clientes & Dados cadastrais e consentimentos & id & \texttt{user\_id} opcional; \texttt{cpf\_cnpj} \'unico; checks de consentimento com data; \texttt{ix\_clientes\_email}; \texttt{ix\_clientes\_anonimizado\_em}. \\
+veiculos & Frota por cliente & id & FK obrigat\'oria para \texttt{clientes}; unicidade \texttt{(cliente\_id, placa)}. \\
+tipos\_lavagem & Cat\'alogo de servi\c{c}os & id & \texttt{nome} \'unico; \texttt{preco\_base} num\'erico; status ativo. \\
+matriz\_tempo\_servico & Tempo padr\~ao por tipo/categoria & id & Unicidade por dimens\~ao de servi\c{c}o; check de dura\c{c}\~ao positiva. \\
+agendamentos & Janela operacional por atendimento & id & FKs para cliente, ve\'iculo e tipo; check \texttt{fim\_at > inicio\_at}; \texttt{ix\_agendamentos\_cliente\_id}; \texttt{ix\_agendamentos\_janela\_horario}. \\
+pagamentos & Ciclo financeiro por agendamento & id & FK para agendamento; check de valor positivo; \texttt{ix\_pagamentos\_agendamento\_id}, \texttt{ix\_pagamentos\_transacao\_externa\_id}, \texttt{ix\_pagamentos\_status\_tipo}. \\
+auditoria\_eventos & Trilhas de auditoria & id & Index de recurso composto e data de cria\c{c}\~ao para consulta forense. \\
+\bottomrule
+\end{longtable}
+
+\subsection{Rela\c{c}\~oes entre tabelas e integridade}
+\begin{itemize}
+  \item \texttt{clientes.user\_id -> users.id} com \texttt{ON DELETE SET NULL}, preservando hist\'orico de cliente.
+  \item \texttt{veiculos.cliente\_id -> clientes.id} com \texttt{ON DELETE CASCADE}.
+  \item \texttt{matriz\_tempo\_servico.tipo\_lavagem\_id -> tipos\_lavagem.id} com \texttt{ON DELETE CASCADE}.
+  \item \texttt{agendamentos} referencia cliente, ve\'iculo e tipo de lavagem para rastrear contexto operacional completo.
+  \item \texttt{pagamentos.agendamento\_id -> agendamentos.id} conecta evento financeiro ao servi\c{c}o.
+  \item \texttt{auditoria\_eventos.ator\_user\_id -> users.id} com \texttt{ON DELETE SET NULL}, preservando evento mesmo sem usu\'ario ativo.
+\end{itemize}
+
+\section{LGPD e seguran\c{c}a por design}
+\subsection{Consentimento com rastreabilidade temporal}
+As constraints em \texttt{clientes} impedem consentimento sem data:
+\begin{itemize}
+  \item \texttt{consentimento\_termos = true} exige \texttt{consentimento\_termos\_em};
+  \item \texttt{consentimento\_notificacao = true} exige \texttt{consentimento\_notificacao\_em}.
+\end{itemize}
+Esse desenho fortalece evid\^encia de base legal.
+
+\subsection{Anonimiza\c{c}\~ao referencial}
+A fun\c{c}\~ao \texttt{lgpd\_anonimizar\_cliente(id, motivo)} substitui dados pessoais por valores neutros e marca \texttt{anonimizado\_em}, sem apagar registros operacionais/financeiros vinculados.
+
+\subsection{Mascaramento para leitura segura}
+A view \texttt{vw\_clientes\_mascarados} exp\~oe CPF/CNPJ e telefone de forma parcial, reduzindo exposi\c{c}\~ao em consultas rotineiras e pain\'eis.
+
+\subsection{Triggers e governan\c{c}a}
+A fun\c{c}\~ao \texttt{touch\_updated\_at} e triggers por tabela padronizam \textit{timestamp} de atualiza\c{c}\~ao, refor\c{c}ando auditoria t\'ecnica e depura\c{c}\~ao de mudan\c{c}as.
+
+\section{Execu\c{c}\~ao e opera\c{c}\~ao}
+\subsection{Como subir ambiente local}
+\begin{enumerate}
+  \item Copiar \texttt{.env.example} para \texttt{.env}.
+  \item Subir PostgreSQL com \texttt{docker compose up -d}.
+  \item Instalar depend\^encias com \texttt{python -m pip install -e .}.
+  \item Aplicar schema e hardening com \texttt{python scripts/bootstrap\_db.py}.
+\end{enumerate}
+
+\subsection{Controle de versionamento com \texttt{schema\_migrations}}
+O script \texttt{bootstrap\_db.py} cria/usa a tabela \texttt{schema\_migrations} para registrar arquivos SQL aplicados.
+\begin{itemize}
+  \item Se a migration j\'a est\'a registrada: \texttt{Skipped}.
+  \item Se os objetos j\'a existem sem registro: \texttt{Adopted} (adota baseline existente sem reaplicar SQL).
+  \item Se n\~ao existe: aplica, registra e confirma transa\c{c}\~ao.
+\end{itemize}
+Isso torna a execu\c{c}\~ao idempotente e segura em ambientes heterog\^eneos.
+
+\subsection{Baseline existente (\texttt{Adopted}/\texttt{Skipped})}
+O mecanismo de sentinela evita falhas em bases parcialmente provisionadas e ajuda em transi\c{c}\~oes de ambientes legados para um fluxo de versionamento controlado.
+
+\section{Valida\c{c}\~ao e testes}
+\subsection{Testes automatizados e smoke test}
+H\'a duas frentes de valida\c{c}\~ao:
+\begin{itemize}
+  \item \texttt{pytest tests/test\_database\_security.py}: valida constraints de consentimento, anonimiza\c{c}\~ao e view mascarada.
+  \item \texttt{python scripts/smoke\_test\_db.py}: executa fluxo completo com inser\c{c}\~ao em m\'ultiplas tabelas, consulta da view mascarada e anonimiza\c{c}\~ao.
+\end{itemize}
+
+\subsection{Evid\^encias de sucesso e crit\'erios de aceite}
+\begin{itemize}
+  \item Cria\c{c}\~ao transacional bem-sucedida de usu\'ario, cliente, ve\'iculo, servi\c{c}o, agendamento, pagamento e auditoria.
+  \item Garantia de bloqueio para consentimento inconsistente.
+  \item Garantia de mascaramento e anonimiza\c{c}\~ao conforme regras LGPD estabelecidas no schema.
+\end{itemize}
+
+\section{Status atual, gaps e pr\'oximos passos recomendados}
+\subsection{Status t\'ecnico atual}
+A base est\'a funcional para sustentar o dom\'inio principal, com seguran\c{c}a essencial implementada e valida\c{c}\~ao automatizada de pontos cr\'iticos.
+
+\subsection{Gaps e recomenda\c{c}\~oes para a pr\'oxima fase}
+\begin{itemize}
+  \item Formalizar evolu\c{c}\~ao de schema com ferramenta de migration (ex.: Alembic) integrada a CI/CD.
+  \item Implantar estrat\'egia operacional de backup, restaura\c{c}\~ao testada e reten\c{c}\~ao.
+  \item Adicionar monitoramento de sa\'ude (conex\~ao, lat\^encia de consulta, crescimento de tabelas).
+  \item Definir trilhas adicionais de auditoria aplicacional e pol\'iticas de acesso por perfil.
+  \item Incluir testes de carga e concorr\^encia para janelas de agendamento.
+\end{itemize}
+
+\section{Gloss\'ario (curto)}
+\begin{description}
+  \item[LGPD] Lei Geral de Prote\c{c}\~ao de Dados Pessoais no Brasil.
+  \item[Hardening] Conjunto de medidas para reduzir superf\'icie de risco t\'ecnico.
+  \item[Idempot\^encia] Capacidade de executar uma rotina mais de uma vez sem efeito colateral indevido.
+  \item[Migration] Mudan\c{c}a versionada do esquema de banco de dados.
+  \item[Trigger] Regra autom\'atica executada pelo banco em resposta a evento (ex.: \texttt{UPDATE}).
+  \item[View] Consulta materializada como objeto l\'ogico para simplificar acesso e seguran\c{c}a.
+\end{description}
+
+\end{document}

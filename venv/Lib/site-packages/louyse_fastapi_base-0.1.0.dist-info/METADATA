@@ -1,0 +1,13 @@
+Metadata-Version: 2.4
+Name: louyse-fastapi-base
+Version: 0.1.0
+Summary: Base domain modeling for Lava Jato LM
+Requires-Python: >=3.11
+Requires-Dist: fastapi>=0.115
+Requires-Dist: uvicorn>=0.30
+Requires-Dist: email-validator>=2.2
+Requires-Dist: python-jose[cryptography]>=3.3
+Requires-Dist: bcrypt>=4.1
+Requires-Dist: sqlalchemy>=2.0
+Requires-Dist: psycopg[binary]>=3.2
+Requires-Dist: python-dotenv>=1.0
