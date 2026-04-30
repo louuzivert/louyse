@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Louyse — Portal Lava Jato LM</title>
+  <title>Lava Jato LM · Sistema operacional</title>
   <style>
     :root {
       --azul: #0a58d0;
@@ -195,7 +195,71 @@
       margin-top: 0.35rem;
     }
     .split2 { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+    .audit-modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15,23,42,0.55);
+      z-index: 3000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+    }
+    .audit-modal-overlay.open { display: flex; }
+    .audit-modal-panel {
+      background: var(--branco);
+      border-radius: 14px;
+      max-width: 720px;
+      width: 100%;
+      max-height: min(82vh, 900px);
+      display: flex;
+      flex-direction: column;
+      border: 1px solid var(--borda);
+      box-shadow: 0 22px 50px rgba(0,0,0,0.22);
+    }
+    .audit-modal-panel header {
+      padding: .75rem 1rem;
+      border-bottom: 1px solid var(--borda);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: .75rem;
+    }
+    .audit-modal-panel pre {
+      margin: 0;
+      padding: 1rem;
+      overflow: auto;
+      font-size: 0.8rem;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    aside.sidebar nav .nav-group-label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      color: rgba(255,255,255,0.52);
+      margin: .85rem 0 .28rem;
+      padding-left: 0.15rem;
+    }
+    aside.sidebar nav .nav-group .nav-indent {
+      font-size: 0.9rem;
+    }
+    aside.sidebar .logout .btn-audit {
+      width: 100%;
+      margin-bottom: 0.5rem;
+      padding: 0.5rem;
+      border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.25);
+      background: rgba(255,255,255,0.1);
+      color: #e2e8f0;
+      font-weight: 600;
+      font-size: 0.82rem;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    aside.sidebar .logout .btn-audit:hover { background: rgba(255,255,255,0.18); color: var(--branco); }
     pre.dump {
+      display: none !important;
       background: #0b1730;
       color: #e2e8f0;
       padding: 0.75rem;
@@ -207,7 +271,8 @@
     .hint { font-size: 0.82rem; color: var(--muted); margin-bottom: 0.75rem; padding: 0.6rem; background: #fff7ed; border-left: 3px solid var(--vermelho); border-radius: 0 8px 8px 0; }
 
     aside.sidebar nav a.hidden-nav,
-    aside.sidebar nav button.hidden-nav { display: none !important; }
+    aside.sidebar nav button.hidden-nav,
+    aside.sidebar nav .nav-group.hidden-nav { display: none !important; }
 
     .kanban-board { display: flex; gap: 0.85rem; align-items: flex-start; overflow-x: auto; padding-bottom: 0.5rem; }
     .kan-col {
@@ -255,8 +320,8 @@
   <!-- ========== LOGIN ========== -->
   <div id="view-login">
     <div class="login-card">
-      <h1>Louyse</h1>
-      <p class="tag">Portal operacional · Lava Jato LM</p>
+      <h1>Lava Jato LM</h1>
+      <p class="tag">Sistema operacional</p>
       <label for="inEmail">E-mail</label>
       <input id="inEmail" type="email" autocomplete="username" placeholder="voce@suaempresa.com.br">
       <label for="inSenha">Senha</label>
@@ -280,20 +345,49 @@
   <!-- ========== PORTAL EQUIPE (admin / funcionário) ========== -->
   <div id="view-staff" class="portal hidden">
     <aside class="sidebar">
-      <div class="brand">Louyse Operacional</div>
+      <div class="brand">Lava Jato LM · Sistema operacional</div>
       <div class="role-chip" id="staffRoleChip">—</div>
       <nav>
         <button type="button" class="active" data-staff-nav="dash" onclick="staffGo('dash')">Dashboard</button>
         <button type="button" data-staff-nav="agenda" onclick="staffGo('agenda')">Agenda e liberação</button>
         <button type="button" data-staff-nav="kme" onclick="staffGo('kme')">Meu kanban (hoje)</button>
-        <button type="button" data-require-admin class="hidden-nav" data-staff-nav="tip" onclick="staffGo('tip')">Tipos de lavagem</button>
-        <button type="button" data-require-admin class="hidden-nav" data-staff-nav="cfg" onclick="staffGo('cfg')">Operação · loja</button>
+        <div data-require-admin-nav-group class="nav-group hidden-nav">
+          <div class="nav-group-label">Configurações da loja</div>
+          <button type="button" data-staff-nav="tip" class="nav-indent" onclick="staffGo('tip')">Tipos de lavagem</button>
+          <button type="button" data-staff-nav="cfg" class="nav-indent" onclick="staffGo('cfg')">Operação · loja</button>
+        </div>
       </nav>
-      <div class="logout"><button type="button" onclick="logout()">Sair</button></div>
+      <div class="logout">
+        <button type="button" class="btn-audit" onclick="auditOpen()">Visualizar console</button>
+        <button type="button" onclick="logout()">Sair</button>
+      </div>
     </aside>
     <div class="main-area">
       <section id="staff-dash">
         <header class="page-title"><h2>Dashboard</h2><span>Painel central com operação, financeiro e produtividade</span></header>
+        <div class="card" style="margin-bottom:1rem">
+          <small>Indicadores principais · período</small>
+          <div style="display:flex;gap:.75rem;align-items:flex-end;flex-wrap:wrap;margin-top:.45rem">
+            <label>Filtro
+              <select id="dashKpiInterval" onchange="dashOnIntervalUiChange()" style="min-width:220px;display:block;margin-top:.2rem">
+                <option value="hoje" selected>Hoje</option>
+                <option value="7d">Últimos 7 dias</option>
+                <option value="30d">Últimos 30 dias</option>
+                <option value="personalizado">Período customizado</option>
+              </select>
+            </label>
+            <div id="dashKpiCustomWrap" style="display:none;gap:.65rem;flex-wrap:wrap;align-items:end">
+              <label>Início
+                <input type="date" id="dashKpiIni">
+              </label>
+              <label>Fim
+                <input type="date" id="dashKpiFim">
+              </label>
+            </div>
+            <button type="button" class="mb-go" onclick="staffLoadDashboard()">Aplicar período</button>
+          </div>
+          <p class="hint" style="margin:.5rem 0 0;border:none;padding:0;background:transparent;color:var(--muted);font-size:0.78rem">O período acima vale para os cartões de resumo no topo e para o bloco financeiro rápido. No modo customizado, informe duas datas (máx. fim ≥ início).</p>
+        </div>
         <div class="cards" id="staffDashCards"></div>
         <div id="staffDashAdminBlock" class="hidden" style="margin-top:1rem">
           <div class="card" style="margin-bottom:.75rem">
@@ -310,13 +404,12 @@
                   <option value="90">90 dias</option>
                 </select>
               </label>
-              <button type="button" class="mb-ok" onclick="staffLoadRelatorioMensal()">Carregar mês</button>
               <button type="button" class="mb-go" onclick="staffExportRelatorioMensalCsv()">Exportar CSV</button>
             </div>
           </div>
           <div class="small-grid">
-            <div class="dash-block"><h3>Financeiro (mês de referência)</h3><div id="staffDashFinCards" class="cards"></div></div>
-            <div class="dash-block"><h3>Relatório analítico (30 dias)</h3><div id="staffDashAnaCards" class="cards"></div></div>
+            <div class="dash-block"><h3 id="staffDashFinTitle">Financeiro (período selecionado)</h3><div id="staffDashFinCards" class="cards"></div></div>
+            <div class="dash-block"><h3 id="staffDashAnaTitle">Relatório analítico</h3><div id="staffDashAnaCards" class="cards"></div></div>
           </div>
           <div class="small-grid" style="margin-top:.75rem">
             <div class="card"><small>Funcionários com mais lavagens</small><div id="staffAnaFuncBars" class="bars"></div></div>
@@ -348,12 +441,12 @@
             <select id="staffFilterStatus">
               <option value="abertos" selected>Em aberto (operacional)</option>
               <option value="">Todos</option>
-              <option value="aguardando_pagamento">aguardando_pagamento</option>
-              <option value="confirmado">confirmado</option>
-              <option value="em_andamento">em_andamento</option>
-              <option value="aguardando_pagamento_final">aguardando_pagamento_final</option>
-              <option value="finalizado">finalizado</option>
-              <option value="cancelado">cancelado</option>
+              <option value="aguardando_pagamento">Aguardando taxa (PIX)</option>
+              <option value="confirmado">Confirmado</option>
+              <option value="em_andamento">Em andamento</option>
+              <option value="aguardando_pagamento_final">Aguardando pagamento final</option>
+              <option value="finalizado">Finalizado</option>
+              <option value="cancelado">Cancelado</option>
             </select>
           </div>
           <div class="card">
@@ -414,14 +507,17 @@
   <!-- ========== PORTAL CLIENTE ========== -->
   <div id="view-client" class="portal hidden">
     <aside class="sidebar">
-      <div class="brand">Louyse Cliente</div>
+      <div class="brand">Lava Jato LM · Cliente</div>
       <div class="role-chip">Área do cliente</div>
       <nav>
         <button type="button" class="active" data-cnav="cli-home" onclick="clientGo('home')">Início e meus agendamentos</button>
         <button type="button" data-cnav="cli-agendar" onclick="clientGo('agendar')">Novo agendamento</button>
         <button type="button" data-cnav="cli-pix" onclick="clientGo('pix')">Pagamento PIX</button>
       </nav>
-      <div class="logout"><button type="button" onclick="logout()">Sair</button></div>
+      <div class="logout">
+        <button type="button" class="btn-audit" onclick="auditOpen()">Console</button>
+        <button type="button" onclick="logout()">Sair</button>
+      </div>
     </aside>
     <div class="main-area">
       <section id="cli-home">
@@ -467,7 +563,7 @@
           <div class="card">
             <h3 style="margin:.2rem 0 .5rem;color:var(--azul-escuro)">Dados do carro</h3>
             <label>Placa</label>
-            <input id="cPlaca" placeholder="ABC1D23">
+            <input id="cPlaca" placeholder="ABC-1234, ABC1234 ou ABC1D23">
             <label>Modelo</label>
             <input id="cModelo" value="Onix">
             <label>Marca</label>
@@ -518,6 +614,25 @@
     </div>
   </div>
 
+  <div id="auditModal" class="audit-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="auditModalTitulo">
+    <div class="audit-modal-panel">
+      <header><strong id="auditModalTitulo">Console · auditoria</strong><button type="button" class="mb-no" onclick="auditClose()">Fechar</button></header>
+      <pre id="auditModalBody"></pre>
+    </div>
+  </div>
+
+  <div id="kanDetailModal" class="audit-modal-overlay" role="dialog" aria-modal="true" onclick="staffKanModalBackdrop(event)">
+    <div class="audit-modal-panel" onclick="event.stopPropagation()" style="max-width:560px">
+      <header><strong>Detalhes do cartão</strong><button type="button" class="mb-no" onclick="staffKanModalClose()">Fechar</button></header>
+      <div style="padding:1rem;font-size:0.88rem;line-height:1.45;color:var(--azul-escuro)">
+        <p style="margin:0 0 .5rem"><b>Cliente</b><br><span id="kanModalCliente">—</span></p>
+        <p style="margin:0 0 .5rem"><b>Contato</b><br><span id="kanModalFone">—</span></p>
+        <p style="margin:0 0 .5rem"><b>Veículo</b><br><span id="kanModalVeic">—</span></p>
+        <p style="margin:0;font-size:.8rem;color:var(--muted)" id="kanModalExtras"></p>
+      </div>
+    </div>
+  </div>
+
   <script>
     const SESSION = {
       token: "",
@@ -527,7 +642,15 @@
       agId: "",
       pixChave: ""
     };
-    const state = { equipeFuncionarios: [], agendaRows: [], clientSlots: [], relatorioMensalAtual: null, pixContexto: { tipo: "taxa_agendamento", valor: "", status: "" } };
+    const state = {
+      equipeFuncionarios: [],
+      agendaRows: [],
+      clientSlots: [],
+      relatorioMensalAtual: null,
+      pixContexto: { tipo: "taxa_agendamento", valor: "", status: "" },
+      kanbanCardById: {},
+      auditRing: [],
+    };
     const staffSectionIds = {
       dash: "staff-dash",
       agenda: "staff-agenda",
@@ -541,14 +664,95 @@
     function $(id) { return document.getElementById(id); }
 
     function staffAdjustAdminNav() {
-      document.querySelectorAll("[data-require-admin]").forEach((el) => {
+      document.querySelectorAll("[data-require-admin-nav-group]").forEach((el) => {
         el.classList.toggle("hidden-nav", SESSION.role !== "admin");
       });
       const kmeBtn = document.querySelector("[data-staff-nav='kme']");
       if (kmeBtn) kmeBtn.classList.toggle("hidden-nav", SESSION.role === "admin");
     }
     function setDump(id, obj) {
-      $(id).textContent = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2);
+      const text = typeof obj === "string" ? obj : JSON.stringify(obj, null, 2);
+      try {
+        const el = $(id);
+        if (el) el.textContent = text;
+      } catch (_) { /* noop */ }
+      const ring = state.auditRing;
+      ring.push({ t: new Date().toISOString(), id, text });
+      while (ring.length > 100) ring.shift();
+    }
+
+    function auditOpen() {
+      $("auditModalBody").textContent = state.auditRing.map((x) => `[${x.t}] ${x.id}\n${x.text}`).join("\n---\n");
+      $("auditModal").classList.add("open");
+    }
+    function auditClose() {
+      $("auditModal").classList.remove("open");
+    }
+
+    function dashOnIntervalUiChange() {
+      const iv = $("dashKpiInterval")?.value || "hoje";
+      const wrap = $("dashKpiCustomWrap");
+      if (wrap) wrap.style.display = iv === "personalizado" ? "flex" : "none";
+      if (iv === "personalizado") staffLoadDashboard();
+    }
+
+    function buildDashIntervalQueryString() {
+      const iv = $("dashKpiInterval")?.value || "hoje";
+      const qs = new URLSearchParams({ intervalo: iv });
+      if (iv === "personalizado") {
+        const a = $("dashKpiIni")?.value?.trim();
+        const b = $("dashKpiFim")?.value?.trim();
+        if (a) qs.set("custom_ini", a);
+        if (b) qs.set("custom_fim", b);
+      }
+      return qs.toString();
+    }
+
+    function etiquetaPeriodoResumo(intervaloResp) {
+      const iv = intervaloResp || $("dashKpiInterval")?.value || "hoje";
+      const map = { hoje: "hoje", "7d": "últimos 7 dias", "30d": "últimos 30 dias", personalizado: "período customizado" };
+      return map[iv] || iv;
+    }
+
+    function registerKanbanCards(list) {
+      const m = {};
+      Object.assign(m, state.kanbanCardById || {});
+      (list || []).forEach((c) => {
+        if (c && c.id) m[c.id] = c;
+      });
+      state.kanbanCardById = m;
+    }
+
+    function staffKanShowDetail(id) {
+      const c = state.kanbanCardById[id];
+      if (!c) return;
+      const marca = (c.veiculo_marca || "").trim();
+      const modelo = (c.veiculo_modelo || "").trim();
+      const placa = (c.placa || "").trim();
+      const descr = [marca && `Marca: ${marca}`, modelo && `Modelo: ${modelo}`, placa && `Placa: ${placa}`].filter(Boolean).join(" · ") || "—";
+      $("kanModalCliente").textContent = c.cliente_nome || "—";
+      $("kanModalFone").textContent = c.cliente_telefone ? String(c.cliente_telefone) : "—";
+      $("kanModalVeic").textContent = descr;
+      $("kanModalExtras").textContent =
+        `${c.servico || ""} · ${fmtDataHoraBr(c.inicio_at)}`.trim();
+      $("kanDetailModal").classList.add("open");
+    }
+    function staffKanModalClose() {
+      $("kanDetailModal").classList.remove("open");
+    }
+    function staffKanModalBackdrop(ev) {
+      if (ev && ev.target === $("kanDetailModal")) staffKanModalClose();
+    }
+
+    function normalizePlacaBrCliente(raw) {
+      if (!raw || !String(raw).trim()) return null;
+      const s = String(raw).replace(/[\s-]/g, "").toUpperCase();
+      const oldFmt = /^[A-Z]{3}\d{4}$/;
+      const mercosul = /^[A-Z]{3}\d[A-Z0-9]\d{2}$/;
+      if (!(oldFmt.test(s) || mercosul.test(s))) {
+        throw { erro: "Placa inválida. Use formato antigo (ex.: ABC-1234) ou Mercosul (ABC1D23)." };
+      }
+      return s;
     }
 
     function showToast(msg) {
@@ -641,7 +845,7 @@
           $("dashMesRef").value = `${now.getFullYear()}-${mm}`;
         }
         staffGo("dash");
-        staffLoadDashboard();
+        if (SESSION.role === "admin") queueMicrotask(() => staffLoadRelatorioMensal({ silent: true }));
       } else if (SESSION.role === "cliente") {
         $("view-client").classList.remove("hidden");
         $("view-staff").classList.add("hidden");
@@ -719,32 +923,37 @@
 
     async function staffLoadDashboard() {
       try {
-        const r = await api("GET", "/api/dashboard/resumo");
+        const q = buildDashIntervalQueryString();
+        const r = await api("GET", `/api/dashboard/resumo?${q}`);
+        const ep = etiquetaPeriodoResumo(r.intervalo);
         $("staffDashCards").innerHTML =
-          `<div class="card"><small>Total agendamentos</small><br><b>${r.total_agendamentos}</b></div>` +
-          `<div class="card"><small>Total clientes</small><br><b>${r.total_clientes}</b></div>` +
-          `<div class="card"><small>Total pagamentos</small><br><b>${r.total_pagamentos}</b></div>` +
-          `<div class="card"><small>Aguardando taxa PIX</small><br><b>${r.aguardando_pagamento}</b></div>` +
-          `<div class="card"><small>Em andamento</small><br><b>${r.em_andamento}</b></div>` +
-          `<div class="card"><small>Confirmados na agenda</small><br><b>${r.confirmados_agenda}</b></div>` +
-          `<div class="card"><small>Baias ativas</small><br><b>${r.baias_ativas}</b></div>` +
-          `<div class="card"><small>PIX taxa (hoje)</small><br><b>${r.pix_taxa_confirmados_hoje}</b></div>` +
+          `<div class="card"><small>Total agendamentos (${ep})</small><br><b>${r.total_agendamentos}</b></div>` +
+          `<div class="card"><small>Total clientes (${ep})</small><br><b>${r.total_clientes}</b></div>` +
+          `<div class="card"><small>Pagamentos confirmados (${ep})</small><br><b>${r.total_pagamentos}</b></div>` +
+          `<div class="card"><small>Aguardando taxa PIX (${ep})</small><br><b>${r.aguardando_pagamento}</b></div>` +
+          `<div class="card"><small>Em andamento (${ep})</small><br><b>${r.em_andamento}</b></div>` +
+          `<div class="card"><small>Confirmados (${ep})</small><br><b>${r.confirmados_agenda}</b></div>` +
+          `<div class="card"><small>Baias ativas (loja)</small><br><b>${r.baias_ativas}</b></div>` +
+          `<div class="card"><small>PIX taxas confirmadas (${ep})</small><br><b>${r.pix_taxa_confirmados_periodo ?? r.pix_taxa_confirmados_hoje}</b></div>` +
           `<div class="card"><small>Não lidas</small><br><b>${r.notificacoes_nao_lidas_sistema}</b></div>` +
-          `<div class="card"><small>Valor PIX taxa (mês)</small><br><b>${r.valor_pix_taxas_confirmadas_mes_reais}</b></div>` +
-          `<div class="card"><small>Atrasos em aberto</small><br><b>${r.agendamentos_atrasados_abertos ?? 0}</b></div>`;
+          `<div class="card"><small>Valor PIX taxas (${ep}) · R$</small><br><b>${escapeHtml(String(r.valor_pix_taxas_confirmadas_periodo_reais ?? r.valor_pix_taxas_confirmadas_mes_reais ?? "0"))}</b></div>` +
+          `<div class="card"><small>Atrasos em aberto (operação)</small><br><b>${r.agendamentos_atrasados_abertos ?? 0}</b></div>`;
         if (SESSION.role === "admin") {
           $("staffDashAdminBlock").classList.remove("hidden");
-          await staffLoadFinanceiro(true);
+          const ft = $("staffDashFinTitle");
+          if (ft) ft.textContent = `Financeiro (${ep})`;
+          await staffLoadFinanceiro(true, q);
           await staffLoadAnalyticsAdmin(true);
           await staffLoadKanbanEquipe(true);
         } else {
           $("staffDashAdminBlock").classList.add("hidden");
         }
-        $("staffDashDump").textContent = JSON.stringify({
+        setDump("staffDashDump", {
+          intervalo: r.intervalo,
           por_status: r.por_status,
-          valor_pix_taxas_confirmadas_mes_reais: r.valor_pix_taxas_confirmadas_mes_reais,
-          agendamentos_atrasados_abertos: r.agendamentos_atrasados_abertos ?? 0
-        }, null, 2);
+          valor_pix_taxas_confirmadas_periodo_reais: r.valor_pix_taxas_confirmadas_periodo_reais,
+          agendamentos_atrasados_abertos: r.agendamentos_atrasados_abertos ?? 0,
+        });
       } catch (e) {
         setDump("staffDashDump", e);
       }
@@ -775,6 +984,24 @@
 
     function fmtHoraIni(iso) {
       try { return (iso || "").replace("T", " ").slice(0, 16); } catch (_) { return "—"; }
+    }
+
+    function isoDateToBr(ymd) {
+      const p = String(ymd || "").split("-");
+      if (p.length !== 3) return String(ymd || "—");
+      return `${p[2]}/${p[1]}/${p[0]}`;
+    }
+
+    function fmtDataHoraBr(iso) {
+      if (!iso) return "—";
+      try {
+        const d = new Date(iso);
+        if (Number.isNaN(d.getTime())) return String(iso);
+        const pad = (n) => String(n).padStart(2, "0");
+        return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      } catch (_) {
+        return String(iso);
+      }
     }
 
     function escapeHtml(raw) {
@@ -848,7 +1075,8 @@
           act = `<div class="mini-btns" style="margin-top:.35rem"><small class="muted">Aguardando pagamento final do cliente.</small></div>`;
         }
       }
-      return `<div class="kan-card">${escapeHtml(c.cliente_nome)}<div class="muted">${escapeHtml(c.servico)}${bx} · ${fmtHoraIni(c.inicio_at)}</div><span class="${statusClass(c.status)}">${escapeHtml(statusLabel(c.status))}</span>${act}</div>`;
+      const det = `<div style="margin-top:.35rem"><button type="button" class="mb-go" onclick="staffKanShowDetail('${String(c.id).replace(/'/g, "")}')">Ver detalhes</button></div>`;
+      return `<div class="kan-card">${escapeHtml(c.cliente_nome)}<div class="muted">${escapeHtml(c.servico)}${bx}<br>${fmtDataHoraBr(c.inicio_at)}</div><span class="${statusClass(c.status)}">${escapeHtml(statusLabel(c.status))}</span>${det}${act}</div>`;
     }
 
     function renderKanbanPainel(boardEl, colunasApi, allowActions = false) {
@@ -858,6 +1086,8 @@
         ["aguardando_pagamento_final", "Aguardando pgto integral"],
         ["outros_em_aberto", "Outros em aberto"],
       ];
+      const flatKeys = ["confirmado_em_fila", "em_andamento", "aguardando_pagamento_final", "outros_em_aberto"];
+      flatKeys.forEach((k) => registerKanbanCards(colunasApi[k] || []));
       boardEl.innerHTML = def.map(([key, tit]) => {
         const items = colunasApi[key] || [];
         const body = items.length ? items.map((x) => kanCardHtml(x, allowActions)).join("") : "<small class='muted'>nada aqui</small>";
@@ -872,6 +1102,8 @@
         ["aguardando_final", "Aguardando pagamento integral"],
         ["demais_abertos", "Outros"],
       ];
+      const fk = ["confirmado", "em_andamento", "aguardando_final", "demais_abertos"];
+      fk.forEach((k) => registerKanbanCards(colsObj[k] || []));
       const inner = def.map(([key, tit]) => {
         const items = colsObj[key] || [];
         const body = items.length ? items.map((x) => kanCardHtml(x, allowActions)).join("") : "<small class='muted'>—</small>";
@@ -894,7 +1126,8 @@
       let opts = `<option value="">↳ atribuir</option>\n<option value="__auto">Automático (menos carga)</option>`;
       (state.equipeFuncionarios || []).forEach((u) => {
         const sel = u.id === ag.funcionario_atribuido_id ? " selected" : "";
-        opts += `<option value="${u.id}"${sel}>${escapeHtml(u.email)}</option>`;
+        const lbl = u.nome_exibicao ? String(u.nome_exibicao) : String(u.email || "");
+        opts += `<option value="${u.id}"${sel}>${escapeHtml(lbl)}</option>`;
       });
       return `<select class="attrib-sel" data-ag="${ag.id}" onchange="staffOnAtribuir(this)">${opts}</select>`;
     }
@@ -918,6 +1151,7 @@
       try {
         const kb = await api("GET", "/api/funcionario/me/kanban");
         const b = $("staffKanbanMeBoard");
+        state.kanbanCardById = {};
         if (b) renderKanbanPainel(b, kb.colunas, true);
         if (SESSION.role === "funcionario") {
           const mt = await api("GET", "/api/funcionario/me/metricas?dias=30");
@@ -946,13 +1180,16 @@
     async function staffLoadKanbanEquipe(inlineDash = false) {
       try {
         const data = await api("GET", "/api/admin/kanban-equipe");
+        state.kanbanCardById = {};
         let html = "";
-        for (const [email, blok] of Object.entries(data.profissionais || {})) {
+        const profs = Array.isArray(data.profissionais) ? data.profissionais : [];
+        profs.forEach((blok) => {
+          const tit = blok.funcionario_label || blok.funcionario_email || blok.funcionario_user_id || "—";
           html += `<article style='margin-bottom:1.35rem;background:var(--branco);padding:.85rem;border-radius:12px;border:1px solid var(--borda)'>`;
-          html += `<div style='font-weight:800;margin-bottom:.4rem;color:var(--azul-escuro)'>${escapeHtml(email)}</div>`;
+          html += `<div style='font-weight:800;margin-bottom:.4rem;color:var(--azul-escuro)'>${escapeHtml(String(tit))}</div>`;
           html += renderKanbanTeamColunas(blok.colunas || {}, true);
           html += `</article>`;
-        }
+        });
         $("staffKanbanEqBoard").innerHTML = html || "<p class=hint>Nenhum funcionário vinculado ao dono ainda.</p>";
         if (!inlineDash) setDump("staffDashDump", { ...data, origem: "kanban_equipe" });
       } catch (e) {
@@ -961,29 +1198,17 @@
       }
     }
 
-    async function staffLoadFinanceiro(inlineDash = false) {
+    async function staffLoadFinanceiro(inlineDash = false, intervalQs) {
       try {
-        const mesRef = $("dashMesRef")?.value || "";
-        let r = null;
-        if (mesRef) {
-          const mensal = await api("GET", `/api/admin/analytics/mensal?mes=${encodeURIComponent(mesRef)}`);
-          r = {
-            mes_ref: mensal.mes_ref,
-            pix_taxas_confirmadas_mes_reais: mensal.financeiro?.pix_taxas_confirmadas_reais ?? "0",
-            servicos_confirmados_mes_reais: mensal.financeiro?.servicos_confirmados_reais ?? "0",
-            servicos_pendentes_total_reais: "0",
-            agendamentos_aguardando_pgto_servico: mensal.totais?.atrasadas_abertas ?? 0,
-          };
-        } else {
-          r = await api("GET", "/api/admin/financeiro/resumo");
-        }
+        const qsBase = typeof intervalQs === "string" && intervalQs.trim() ? intervalQs : buildDashIntervalQueryString();
+        const r = await api("GET", `/api/admin/financeiro/resumo?${qsBase}`);
         const target = inlineDash ? "staffDashFinCards" : "staffFinCards";
+        const lbl = etiquetaPeriodoResumo(r.intervalo);
         $(target).innerHTML =
-          `<div class="card"><small>Mês referência</small><br><b>${escapeHtml(r.mes_ref)}</b></div>` +
-          `<div class="card"><small>PIX taxas confirmadas (mês)</small><br><b>R$ ${escapeHtml(r.pix_taxas_confirmadas_mes_reais)}</b></div>` +
-          `<div class="card"><small>Serviços confirmados integral (mês)</small><br><b>R$ ${escapeHtml(r.servicos_confirmados_mes_reais)}</b></div>` +
-          `<div class="card"><small>Serviços pendentes (total carteira)</small><br><b>R$ ${escapeHtml(r.servicos_pendentes_total_reais)}</b></div>` +
-          `<div class="card"><small>Agend. aguardando pgto do serviço</small><br><b>${r.agendamentos_aguardando_pgto_servico}</b></div>`;
+          `<div class="card"><small>PIX taxas (${lbl})</small><br><b>R$ ${escapeHtml(String(r.pix_taxas_confirmadas_reais ?? r.pix_taxas_confirmadas_mes_reais ?? "0"))}</b></div>` +
+          `<div class="card"><small>Serviços confirmados (${lbl})</small><br><b>R$ ${escapeHtml(String(r.servicos_confirmados_reais ?? r.servicos_confirmados_mes_reais ?? "0"))}</b></div>` +
+          `<div class="card"><small>Serviços pendentes (${lbl})</small><br><b>R$ ${escapeHtml(String(r.servicos_pendentes_periodo_reais ?? r.servicos_pendentes_total_reais ?? "0"))}</b></div>` +
+          `<div class="card"><small>Agend. aguardando pgto final (${lbl})</small><br><b>${r.agendamentos_aguardando_pgto_servico_periodo ?? r.agendamentos_aguardando_pgto_servico}</b></div>`;
         if (!inlineDash) setDump("staffDashDump", { ...r, origem: "financeiro" });
       } catch (e) {
         const target = inlineDash ? "staffDashFinCards" : "staffFinCards";
@@ -996,6 +1221,8 @@
       try {
         const dias = parseInt($("dashPeriodoDias")?.value || "30", 10);
         const r = await api("GET", `/api/admin/analytics/resumo?dias=${dias}`);
+        const at = $("staffDashAnaTitle");
+        if (inlineDash && at) at.textContent = `Relatório analítico (últimos ${dias} dias)`;
         const target = inlineDash ? "staffDashAnaCards" : "staffAnaCards";
         $(target).innerHTML =
           `<div class="card"><small>Período (${dias} dias)</small><br><b>${r.inicio} → ${r.fim}</b></div>` +
@@ -1015,8 +1242,9 @@
       }
     }
 
-    async function staffLoadRelatorioMensal() {
+    async function staffLoadRelatorioMensal(opts) {
       try {
+        const silent = !!(opts && opts.silent);
         const mes = $("dashMesRef").value;
         if (!mes) {
           setDump("staffDashDump", { erro: "Selecione um mês (AAAA-MM)." });
@@ -1036,7 +1264,7 @@
         renderBars("staffAnaModelBars", r.ranking_modelos || []);
         renderBars("staffAnaTipoBars", r.ranking_tipos || []);
         setDump("staffDashDump", { origem: "analytics_mensal", ...r });
-        showToast(`Relatório de ${mes} carregado.`);
+        if (!silent) showToast(`Relatório de ${mes} atualizado.`);
       } catch (e) {
         setDump("staffDashDump", e);
       }
@@ -1196,7 +1424,7 @@
         tbody.innerHTML = filtered.map((r) => {
           const dayKey = (r.inicio_at || "").slice(0, 10);
           const dayHeader = dayKey !== lastDay
-            ? `<tr><td colspan="9" style="background:#eef4ff;font-weight:800;color:#052c65">Dia: ${dayKey}</td></tr>`
+            ? `<tr><td colspan="9" style="background:#eef4ff;font-weight:800;color:#052c65">Dia: ${escapeHtml(isoDateToBr(dayKey))}</td></tr>`
             : "";
           lastDay = dayKey;
           return `${dayHeader}
@@ -1204,9 +1432,9 @@
             <td>${escapeHtml(r.cliente_nome)}<div style='font-size:10px;color:#94a3b8'>${r.cliente_id}</div></td>
             <td>${escapeHtml(r.servico)}</td>
             <td>${r.placa ?? "—"}</td>
-            <td>${fmtHoraIni(r.inicio_at)}</td>
+            <td>${fmtDataHoraBr(r.inicio_at)}</td>
             <td>${escapeHtml(r.baia_nome || "—")}</td>
-            <td>${r.funcionario_email ? escapeHtml(r.funcionario_email) : "—"}</td>
+            <td>${escapeHtml(String(r.funcionario_nome || r.funcionario_email || "—"))}</td>
             <td>${staffAtribuicaoSelHtml(r)}</td>
             <td><span class="${statusClass(r.status)}">${escapeHtml(statusLabel(r.status))}</span></td>
             <td class="mini-btns">${acoes(r)}</td>
@@ -1351,7 +1579,7 @@
         rows.forEach((r) => { por[r.status] = (por[r.status]||0)+1; });
         $("clientDashCards").innerHTML =
           `<div class="card"><small>Agendamentos</small><br><b>${rows.length}</b></div>` +
-          Object.keys(por).map((k)=>`<div class="card"><small>${k}</small><br><b>${por[k]}</b></div>`).join("");
+          Object.keys(por).map((k)=>`<div class="card"><small>${escapeHtml(statusLabel(k))}</small><br><b>${por[k]}</b></div>`).join("");
       } catch (e) { $("clientDashCards").innerHTML = `<pre class=dump>${JSON.stringify(e)}</pre>`; }
     }
 
@@ -1363,9 +1591,16 @@
           setDump("cAgDump", { erro: "Busque horários disponíveis e selecione um horário na lista antes de criar o agendamento." });
           return;
         }
+        let placaOk = null;
+        try {
+          placaOk = normalizePlacaBrCliente($("cPlaca").value);
+        } catch (errPl) {
+          setDump("cAgDump", errPl);
+          return;
+        }
         const ve = await api("POST", "/api/veiculos", {
           cliente_id: SESSION.clienteId,
-          placa: $("cPlaca").value.trim() || null,
+          placa: placaOk,
           modelo: $("cModelo").value.trim(),
           marca: $("cMarca").value.trim() || null,
           categoria: $("cCat").value,
@@ -1399,7 +1634,7 @@
       const hex = [...crypto.getRandomValues(new Uint8Array(16))].map((x)=>x.toString(16).padStart(2,"0")).join("");
       SESSION.pixChave = `PIX-${hex.slice(0,8)}-${hex.slice(8,16)}-${hex.slice(16,24)}`;
       $("pixChave").textContent = SESSION.pixChave;
-      $("pixCopia").value = `[PIX DEMO] Louyse · chave ${SESSION.pixChave} · R$ ${$("pixValor").value || "auto"}`;
+      $("pixCopia").value = `[PIX DEMO] Lava Jato LM · chave ${SESSION.pixChave} · R$ ${$("pixValor").value || "auto"}`;
     }
 
     async function copiarPix() {
@@ -1457,16 +1692,12 @@
         };
         $("pixValor").value = restante;
         $("btnPixGo").textContent = "Confirmar pagamento final";
-        $("pixDump").textContent = JSON.stringify(
-          {
-            resumo: "Pagamento final",
-            preco_total_servico: resumo?.preco_total_servico,
-            taxa_confirmada: resumo?.taxa_confirmada,
-            restante_pagamento_final: resumo?.restante_pagamento_final,
-          },
-          null,
-          2
-        );
+        setDump("pixDump", {
+          resumo: "Pagamento final",
+          preco_total_servico: resumo?.preco_total_servico,
+          taxa_confirmada: resumo?.taxa_confirmada,
+          restante_pagamento_final: resumo?.restante_pagamento_final,
+        });
       } else {
         // taxa de reserva definida no backend; tela nao fixa mais R$ 10
         state.pixContexto = {
@@ -1538,6 +1769,11 @@
     $("staffFilterStatus")?.addEventListener("change", () => staffLoadAgenda());
     $("staffDayFilter")?.addEventListener("change", () => staffLoadAgenda());
     $("staffSearchText")?.addEventListener("input", () => staffLoadAgenda());
+    let _mensalDeb = null;
+    $("dashMesRef")?.addEventListener("change", () => {
+      clearTimeout(_mensalDeb);
+      _mensalDeb = setTimeout(() => staffLoadRelatorioMensal({ silent: true }), 200);
+    });
     atualizarPixBotao();
   </script>
 </body>

@@ -39,6 +39,7 @@ Variáveis de ambiente obrigatórias:
 |------|---------|
 | `DATABASE_URL` | string completa copiada da Neon |
 | `JWT_SECRET` | string longa e aleatória (mínimo ~32 caracteres em produção) |
+| `JWT_EXPIRE_MINUTES` | **número inteiro** (ex.: `720`). Não coloque o segredo JWT aqui — senão a app cai com `ValueError` ao subir. |
 
 Opcional:
 
@@ -86,6 +87,18 @@ Para URL sempre estável, o link oficial é sempre o mesmo `*.onrender.com`; o q
 - [ ] `JWT_SECRET` forte definido  
 - [ ] Deploy concluído e `/health` retorna OK  
 - [ ] Login `/` funcionando ou seed/conta criada conforme política sua  
+
+---
+
+## 7. Deploy falhou — log com traceback no Uvicorn
+
+Mensagens do tipo **“while loading `app.main` → `routes.py` linha 14 → `from app.api.deps import …`”** significam: o Python **travou ao carregar o módulo** `app.api.deps` (ou algo que ele importa logo em seguida: `session`, `models`, `security`). A causa real está na **última linha do traceback** nos logs (por exemplo `ModuleNotFoundError`, `ImportError`, `ValueError`, `sqlalchemy.exc.ArgumentError`).
+
+Confira:
+
+1. No GitHub existe o arquivo **`app/api/deps.py`**? Abra: `https://github.com/SEU_USUARIO/louyse/tree/main/app/api`.
+2. **`DATABASE_URL`** no Render está preenchida e **completa**. Se a senha do Neon tiver caracteres como `@`, `#`, `:` ou espaços, pode ser preciso **codificar a senha na URL** ([Neon: connection string](https://neon.tech/docs/connect/connection-errors)) ou regenerar senha mais simples só para teste.
+3. Após alterar o código (ex.: `Dockerfile`), faça **commit + push** para o GitHub e espere o Render **rebuildar**.
 
 ---
 

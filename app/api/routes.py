@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from typing import Annotated, Any
@@ -7,8 +8,8 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
-from sqlalchemy import func, select
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session, aliased
 
 from app.api.deps import (
@@ -43,6 +44,66 @@ from app.settings import JWT_EXPIRE_MINUTES, PIX_TAXA_AGENDAMENTO_REAIS
 
 router = APIRouter()
 AGENDA_TZ = ZoneInfo("America/Sao_Paulo")
+
+_PLACA_ANTIGA = re.compile(r"^[A-Z]{3}[0-9]{4}$")
+_PLACA_MERCOSUL = re.compile(r"^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$")
+
+
+def _normalizar_validar_placa_br(val: str | None) -> str | None:
+    if val is None:
+        return None
+    s = re.sub(r"[\s\-]", "", val.strip().upper())
+    if not s:
+        return None
+    if not (_PLACA_ANTIGA.match(s) or _PLACA_MERCOSUL.match(s)):
+        raise ValueError(
+            "Placa invalida: use formato antigo ABC1234 ou Mercosul ABC1D23 (hifen opcional)."
+        )
+    return s
+
+
+def _funcionario_label_sessao(db: Session, user_id: str, email: str | None) -> str:
+    nome = db.scalar(select(Cliente.nome).where(Cliente.user_id == user_id).limit(1))
+    if nome:
+        return nome
+    if email and "@" in email:
+        return email.split("@", 1)[0].replace(".", " ").title()
+    return email or user_id
+
+
+def _bounds_intervalo_dashboard(
+    *,
+    intervalo: str,
+    custom_ini: date | None,
+    custom_fim: date | None,
+) -> tuple[datetime, datetime]:
+    """Retorna [start_utc, end_utc) para filtro em agendamento.inicio_at / confirmacoes."""
+    hoje_sp = datetime.now(AGENDA_TZ).date()
+    if intervalo == "personalizado":
+        if custom_ini is None or custom_fim is None:
+            raise HTTPException(
+                status_code=400,
+                detail="intervalo=personalizado exige custom_ini e custom_fim (AAAA-MM-DD).",
+            )
+        if custom_fim < custom_ini:
+            raise HTTPException(status_code=400, detail="custom_fim deve ser >= custom_ini.")
+        start_local = custom_ini
+        end_local_excl = custom_fim + timedelta(days=1)
+    elif intervalo == "hoje":
+        start_local = hoje_sp
+        end_local_excl = hoje_sp + timedelta(days=1)
+    elif intervalo == "7d":
+        start_local = hoje_sp - timedelta(days=6)
+        end_local_excl = hoje_sp + timedelta(days=1)
+    elif intervalo == "30d":
+        start_local = hoje_sp - timedelta(days=29)
+        end_local_excl = hoje_sp + timedelta(days=1)
+    else:
+        raise HTTPException(status_code=400, detail="intervalo invalido: use hoje, 7d, 30d ou personalizado.")
+
+    ts0 = datetime.combine(start_local, time.min, tzinfo=AGENDA_TZ).astimezone(timezone.utc)
+    ts1 = datetime.combine(end_local_excl, time.min, tzinfo=AGENDA_TZ).astimezone(timezone.utc)
+    return ts0, ts1
 
 StaffUser = Annotated[User, Depends(require_roles(UserRole.ADMIN, UserRole.FUNCIONARIO))]
 AdminUser = Annotated[User, Depends(require_roles(UserRole.ADMIN))]
@@ -200,6 +261,13 @@ class VeiculoIn(BaseModel):
     subcategoria: str | None = None
     ano: int | None = None
     ativo: bool = True
+
+    @field_validator("placa", mode="before")
+    @classmethod
+    def _vv_placa(cls, v: Any) -> Any:
+        if v is None or isinstance(v, str) and not str(v).strip():
+            return None
+        return _normalizar_validar_placa_br(str(v))
 
 
 class VeiculoOut(BaseModel):
@@ -1001,14 +1069,18 @@ class PainelLinha(BaseModel):
     id: str
     cliente_id: str
     cliente_nome: str
+    cliente_telefone: str | None = None
     status: AgendamentoStatus
     servico: str
     placa: str | None
+    veiculo_modelo: str | None = None
+    veiculo_marca: str | None = None
     inicio_at: datetime
     baia_id: str | None = None
     baia_nome: str | None = None
     funcionario_atribuido_id: str | None = None
     funcionario_email: str | None = None
+    funcionario_nome: str | None = None
 
 
 @router.get("/agendamentos/painel", response_model=list[PainelLinha])
@@ -1018,20 +1090,26 @@ def painel_agendas(
     cliente_id: Annotated[str | None, Query()] = None,
 ) -> list[PainelLinha]:
     Fu = aliased(User)
+    CliFu = aliased(Cliente)
     stmt_base = (
         select(
             Agendamento,
             Cliente.nome.label("nome_c"),
+            Cliente.telefone.label("tel_c"),
             Veiculo.placa.label("plc"),
+            Veiculo.modelo.label("vm"),
+            Veiculo.marca.label("vma"),
             TipoLavagem.nome.label("tl"),
             Baia.nome.label("bn"),
             Fu.email.label("fu_email"),
+            func.coalesce(CliFu.nome, func.split_part(Fu.email, "@", 1)).label("fu_nome"),
         )
         .join(Cliente, Cliente.id == Agendamento.cliente_id)
         .join(Veiculo, Veiculo.id == Agendamento.veiculo_id)
         .join(TipoLavagem, TipoLavagem.id == Agendamento.tipo_lavagem_id)
         .outerjoin(Baia, Baia.id == Agendamento.baia_id)
         .outerjoin(Fu, Fu.id == Agendamento.funcionario_atribuido_id)
+        .outerjoin(CliFu, CliFu.user_id == Fu.id)
         .where(Cliente.anonimizado_em.is_(None))
         .order_by(Agendamento.inicio_at.asc())
     )
@@ -1051,20 +1129,25 @@ def painel_agendas(
             stmt_final = stmt_final.where(Agendamento.cliente_id == cliente_id)
 
     out: list[PainelLinha] = []
-    for ag, nome_c, plc, tl, bn, fu_email in db.execute(stmt_final).all():
+    for row in db.execute(stmt_final).all():
+        ag, nome_c, tel_c, plc, vm, vma, tl, bn, fu_email, fu_nome = row
         out.append(
             PainelLinha(
                 id=ag.id,
                 cliente_id=ag.cliente_id,
                 cliente_nome=nome_c,
+                cliente_telefone=tel_c,
                 status=ag.status,
                 servico=tl,
                 placa=plc,
+                veiculo_modelo=vm,
+                veiculo_marca=vma,
                 inicio_at=ag.inicio_at,
                 baia_id=ag.baia_id,
                 baia_nome=bn,
                 funcionario_atribuido_id=ag.funcionario_atribuido_id,
                 funcionario_email=fu_email,
+                funcionario_nome=fu_nome,
             )
         )
     return out
@@ -1176,10 +1259,9 @@ def concluir_lavagem(ag_id: str, user: StaffUser, db: DbSession) -> AgendamentoO
 
 
 class FuncionarioResumo(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     id: str
     email: str
+    nome_exibicao: str
 
 
 @router.get("/admin/equipe/funcionarios", response_model=list[FuncionarioResumo])
@@ -1187,7 +1269,14 @@ def listar_equipe_demonstracao(admin: AdminUser, db: DbSession) -> list[Funciona
     rows = db.scalars(
         select(User).where(User.supervisor_admin_id == admin.id, User.role == UserRole.FUNCIONARIO, User.is_active.is_(True))
     ).all()
-    return [FuncionarioResumo.model_validate(r) for r in rows]
+    return [
+        FuncionarioResumo(
+            id=u.id,
+            email=u.email,
+            nome_exibicao=_funcionario_label_sessao(db, u.id, u.email),
+        )
+        for u in rows
+    ]
 
 
 @router.get("/config-loja", response_model=dict[str, Any])
@@ -1237,20 +1326,26 @@ def salvar_config_loja(admin: AdminUser, db: DbSession, payload: ConfigLojaPatch
 def _cards_kanban_dia(db: Session, *, funcionario_id: str | None, day_local: date) -> list[PainelLinha]:
     ts0, ts1 = _dia_bounds_sp(day_local)
     Fu = aliased(User)
+    CliFu = aliased(Cliente)
     stmt = (
         select(
             Agendamento,
             Cliente.nome.label("nome_c"),
+            Cliente.telefone.label("tel_c"),
             Veiculo.placa.label("plc"),
+            Veiculo.modelo.label("vm"),
+            Veiculo.marca.label("vma"),
             TipoLavagem.nome.label("tl"),
             Baia.nome.label("bn"),
             Fu.email.label("fu_email"),
+            func.coalesce(CliFu.nome, func.split_part(Fu.email, "@", 1)).label("fu_nome"),
         )
         .join(Cliente, Cliente.id == Agendamento.cliente_id)
         .join(Veiculo, Veiculo.id == Agendamento.veiculo_id)
         .join(TipoLavagem, TipoLavagem.id == Agendamento.tipo_lavagem_id)
         .outerjoin(Baia, Baia.id == Agendamento.baia_id)
         .outerjoin(Fu, Fu.id == Agendamento.funcionario_atribuido_id)
+        .outerjoin(CliFu, CliFu.user_id == Fu.id)
         .where(Cliente.anonimizado_em.is_(None))
         .where(Agendamento.inicio_at >= ts0)
         .where(Agendamento.inicio_at < ts1)
@@ -1261,20 +1356,24 @@ def _cards_kanban_dia(db: Session, *, funcionario_id: str | None, day_local: dat
         stmt = stmt.where(Agendamento.funcionario_atribuido_id == funcionario_id)
     rows = db.execute(stmt).all()
     out: list[PainelLinha] = []
-    for ag, nome_c, plc, tl, bn, fu_email in rows:
+    for ag, nome_c, tel_c, plc, vm, vma, tl, bn, fu_email, fu_nome in rows:
         out.append(
             PainelLinha(
                 id=ag.id,
                 cliente_id=ag.cliente_id,
                 cliente_nome=nome_c,
+                cliente_telefone=tel_c,
                 status=ag.status,
                 servico=tl,
                 placa=plc,
+                veiculo_modelo=vm,
+                veiculo_marca=vma,
                 inicio_at=ag.inicio_at,
                 baia_id=ag.baia_id,
                 baia_nome=bn,
                 funcionario_atribuido_id=ag.funcionario_atribuido_id,
                 funcionario_email=fu_email,
+                funcionario_nome=fu_nome,
             )
         )
     return out
@@ -1347,7 +1446,7 @@ def kanban_visao_equipe(admin: AdminUser, db: DbSession, dia_iso: Annotated[str 
         day_local = datetime.now(AGENDA_TZ).date()
 
     funs = db.scalars(select(User).where(User.supervisor_admin_id == admin.id, User.role == UserRole.FUNCIONARIO)).all()
-    resultado: dict[str, Any] = {"dia_local": day_local.isoformat(), "profissionais": {}}
+    profissionais: list[dict[str, Any]] = []
     for fu in funs:
         cards = _cards_kanban_dia(db, funcionario_id=fu.id, day_local=day_local)
         agrup: dict[str, list] = {"confirmado": [], "em_andamento": [], "aguardando_final": [], "demais_abertos": []}
@@ -1360,49 +1459,94 @@ def kanban_visao_equipe(admin: AdminUser, db: DbSession, dia_iso: Annotated[str 
                 agrup["aguardando_final"].append(c.model_dump(mode="json"))
             else:
                 agrup["demais_abertos"].append(c.model_dump(mode="json"))
-        resultado["profissionais"][fu.email] = {"funcionario_user_id": fu.id, "colunas": agrup}
-    return resultado
+        profissionais.append(
+            {
+                "funcionario_user_id": fu.id,
+                "funcionario_label": _funcionario_label_sessao(db, fu.id, fu.email),
+                "funcionario_email": fu.email,
+                "colunas": agrup,
+            }
+        )
+    return {"dia_local": day_local.isoformat(), "profissionais": profissionais}
 
 
 @router.get("/admin/financeiro/resumo")
-def financeiro_resumo(admin: AdminUser, db: DbSession) -> dict[str, Any]:
-    now_sp = datetime.now(AGENDA_TZ).date()
-    inicio_mes_sp = datetime.combine(date(now_sp.year, now_sp.month, 1), time.min, tzinfo=AGENDA_TZ).astimezone(timezone.utc)
-    if now_sp.month == 12:
-        fim_mes = datetime(now_sp.year + 1, 1, 1, tzinfo=timezone.utc)
-    else:
-        fim_mes = datetime(now_sp.year, now_sp.month + 1, 1, tzinfo=timezone.utc)
-    pix_confirm_mes = db.execute(
+def financeiro_resumo(
+    admin: AdminUser,
+    db: DbSession,
+    intervalo: Annotated[str, Query()] = "hoje",
+    custom_ini: Annotated[str | None, Query(description="AAAA-MM-DD")] = None,
+    custom_fim: Annotated[str | None, Query(description="AAAA-MM-DD")] = None,
+) -> dict[str, Any]:
+    d1 = d2 = None
+    if custom_ini:
+        try:
+            yi, mi, di = custom_ini.split("-", 2)
+            d1 = date(int(yi), int(mi), int(di))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="custom_ini invalido (AAAA-MM-DD).") from exc
+    if custom_fim:
+        try:
+            yi, mi, di = custom_fim.split("-", 2)
+            d2 = date(int(yi), int(mi), int(di))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="custom_fim invalido (AAAA-MM-DD).") from exc
+    ts0, ts1 = _bounds_intervalo_dashboard(intervalo=intervalo, custom_ini=d1, custom_fim=d2)
+
+    pix_confirm = db.scalar(
         select(func.coalesce(func.sum(Pagamento.valor), 0)).where(
             Pagamento.tipo == PagamentoTipo.TAXA_AGENDAMENTO,
             Pagamento.status == PagamentoStatus.CONFIRMADO,
             Pagamento.confirmado_em.is_not(None),
-            Pagamento.confirmado_em >= inicio_mes_sp,
-            Pagamento.confirmado_em < fim_mes,
+            Pagamento.confirmado_em >= ts0,
+            Pagamento.confirmado_em < ts1,
         )
-    ).scalar_one()
-    final_confirm_mes = db.execute(
+    )
+    final_confirm = db.scalar(
         select(func.coalesce(func.sum(Pagamento.valor), 0)).where(
             Pagamento.tipo == PagamentoTipo.PAGAMENTO_FINAL,
             Pagamento.status == PagamentoStatus.CONFIRMADO,
             Pagamento.confirmado_em.is_not(None),
-            Pagamento.confirmado_em >= inicio_mes_sp,
-            Pagamento.confirmado_em < fim_mes,
+            Pagamento.confirmado_em >= ts0,
+            Pagamento.confirmado_em < ts1,
         )
-    ).scalar_one()
-    final_pendente = db.execute(
-        select(func.coalesce(func.sum(Pagamento.valor), 0)).where(
+    )
+    final_pendente = db.scalar(
+        select(func.coalesce(func.sum(Pagamento.valor), 0)).select_from(Pagamento)
+        .join(Agendamento, Agendamento.id == Pagamento.agendamento_id)
+        .join(User, User.id == Agendamento.funcionario_atribuido_id)
+        .where(
+            User.supervisor_admin_id == admin.id,
             Pagamento.tipo == PagamentoTipo.PAGAMENTO_FINAL,
             Pagamento.status == PagamentoStatus.PENDENTE,
+            Agendamento.inicio_at >= ts0,
+            Agendamento.inicio_at < ts1,
         )
-    ).scalar_one()
+    )
     aguard_final = (
-        db.scalar(select(func.count()).where(Agendamento.status == AgendamentoStatus.AGUARDANDO_PAGAMENTO_FINAL)) or 0
+        db.scalar(
+            select(func.count())
+            .select_from(Agendamento)
+            .join(User, User.id == Agendamento.funcionario_atribuido_id)
+            .where(
+                User.supervisor_admin_id == admin.id,
+                Agendamento.status == AgendamentoStatus.AGUARDANDO_PAGAMENTO_FINAL,
+                Agendamento.inicio_at >= ts0,
+                Agendamento.inicio_at < ts1,
+            )
+        )
+        or 0
     )
     return {
-        "mes_ref": f"{now_sp.year:04}-{now_sp.month:02}",
-        "pix_taxas_confirmadas_mes_reais": str(pix_confirm_mes or Decimal("0")),
-        "servicos_confirmados_mes_reais": str(final_confirm_mes or Decimal("0")),
+        "intervalo": intervalo,
+        "inicio_periodo_utc_iso": ts0.isoformat(),
+        "fim_periodo_utc_exc_iso": ts1.isoformat(),
+        "pix_taxas_confirmadas_reais": str(pix_confirm or Decimal("0")),
+        "servicos_confirmados_reais": str(final_confirm or Decimal("0")),
+        "servicos_pendentes_periodo_reais": str(final_pendente or Decimal("0")),
+        "agendamentos_aguardando_pgto_servico_periodo": int(aguard_final),
+        "pix_taxas_confirmadas_mes_reais": str(pix_confirm or Decimal("0")),
+        "servicos_confirmados_mes_reais": str(final_confirm or Decimal("0")),
         "servicos_pendentes_total_reais": str(final_pendente or Decimal("0")),
         "agendamentos_aguardando_pgto_servico": int(aguard_final),
     }
@@ -1412,7 +1556,7 @@ def financeiro_resumo(admin: AdminUser, db: DbSession) -> dict[str, Any]:
 def analytics_admin_resumo(
     admin: AdminUser,
     db: DbSession,
-    dias: Annotated[int, Query(ge=7, le=120)] = 60,
+    dias: Annotated[int, Query(ge=7, le=120)] = 30,
 ) -> dict[str, Any]:
     today_sp = datetime.now(AGENDA_TZ).date()
     start_local = today_sp - timedelta(days=dias - 1)
@@ -1447,15 +1591,20 @@ def analytics_admin_resumo(
         or 0
     )
 
+    CliFu = aliased(Cliente)
     top_func = db.execute(
-        select(User.email, func.count().label("qt"))
+        select(
+            func.coalesce(func.max(CliFu.nome), func.split_part(User.email, "@", 1)).label("lbl"),
+            func.count().label("qt"),
+        )
         .join(Agendamento, Agendamento.funcionario_atribuido_id == User.id)
+        .outerjoin(CliFu, CliFu.user_id == User.id)
         .where(
             User.supervisor_admin_id == admin.id,
             Agendamento.inicio_at >= start_utc,
             Agendamento.inicio_at < end_utc,
         )
-        .group_by(User.email)
+        .group_by(User.id, User.email)
         .order_by(func.count().desc(), User.email.asc())
         .limit(8)
     ).all()
@@ -1508,7 +1657,7 @@ def analytics_admin_resumo(
             "agendamentos": int(total),
             "finalizadas": int(finalizadas),
         },
-        "ranking_funcionarios": [{"label": email, "valor": int(qt)} for email, qt in top_func],
+        "ranking_funcionarios": [{"label": lbl, "valor": int(qt)} for lbl, qt in top_func],
         "ranking_modelos": [{"label": modelo or "Nao informado", "valor": int(qt)} for modelo, qt in top_modelos],
         "ranking_tipos": [{"label": nome, "valor": int(qt)} for nome, qt in top_tipos],
         "serie_diaria_agendamentos": [{"dia": str(d), "valor": int(qt)} for d, qt in by_day_raw],
@@ -1598,15 +1747,20 @@ def analytics_admin_mensal(
         .order_by(func.count().desc(), Veiculo.modelo.asc())
         .limit(8)
     ).all()
+    CliFuM = aliased(Cliente)
     funcs = db.execute(
-        select(User.email, func.count())
+        select(
+            func.coalesce(func.max(CliFuM.nome), func.split_part(User.email, "@", 1)).label("lbl"),
+            func.count().label("c"),
+        )
         .join(Agendamento, Agendamento.funcionario_atribuido_id == User.id)
+        .outerjoin(CliFuM, CliFuM.user_id == User.id)
         .where(
             User.supervisor_admin_id == admin.id,
             Agendamento.inicio_at >= start,
             Agendamento.inicio_at < end,
         )
-        .group_by(User.email)
+        .group_by(User.id, User.email)
         .order_by(func.count().desc(), User.email.asc())
         .limit(8)
     ).all()
@@ -1653,7 +1807,7 @@ def analytics_admin_mensal(
         },
         "ranking_tipos": [{"label": n, "valor": int(c)} for n, c in tipos],
         "ranking_modelos": [{"label": (m or "Nao informado"), "valor": int(c)} for m, c in modelos],
-        "ranking_funcionarios": [{"label": n, "valor": int(c)} for n, c in funcs],
+        "ranking_funcionarios": [{"label": lbl, "valor": int(c)} for lbl, c in funcs],
     }
 
 
@@ -1755,47 +1909,105 @@ def metricas_funcionario(
 
 
 @router.get("/dashboard/resumo")
-def dashboard(resumo_staff: StaffUser, db: DbSession) -> dict[str, Any]:  # noqa: ARG001
-    total_ag = db.scalar(select(func.count()).select_from(Agendamento)) or 0
-    total_cli = db.scalar(select(func.count()).select_from(Cliente).where(Cliente.anonimizado_em.is_(None))) or 0
-    total_pg = db.scalar(select(func.count()).select_from(Pagamento)) or 0
-    raw_counts = db.execute(select(Agendamento.status, func.count()).group_by(Agendamento.status)).all()
+def dashboard(
+    resumo_staff: StaffUser,
+    db: DbSession,
+    intervalo: Annotated[str, Query()] = "hoje",
+    custom_ini: Annotated[str | None, Query(description="AAAA-MM-DD")] = None,
+    custom_fim: Annotated[str | None, Query(description="AAAA-MM-DD")] = None,
+) -> dict[str, Any]:  # noqa: ARG001
+    d1 = d2 = None
+    if custom_ini:
+        try:
+            yi, mi, di = custom_ini.split("-", 2)
+            d1 = date(int(yi), int(mi), int(di))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="custom_ini invalido (AAAA-MM-DD).") from exc
+    if custom_fim:
+        try:
+            yi, mi, di = custom_fim.split("-", 2)
+            d2 = date(int(yi), int(mi), int(di))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="custom_fim invalido (AAAA-MM-DD).") from exc
+    ts0, ts1 = _bounds_intervalo_dashboard(intervalo=intervalo, custom_ini=d1, custom_fim=d2)
+
+    filtro_agenda = and_(Agendamento.inicio_at >= ts0, Agendamento.inicio_at < ts1)
+    total_ag = db.scalar(select(func.count()).select_from(Agendamento).where(filtro_agenda)) or 0
+    total_cli = (
+        db.scalar(
+            select(func.count(func.distinct(Cliente.id)))
+            .select_from(Agendamento)
+            .join(Cliente, Cliente.id == Agendamento.cliente_id)
+            .where(Cliente.anonimizado_em.is_(None), filtro_agenda)
+        )
+        or 0
+    )
+    total_pg = (
+        db.scalar(
+            select(func.count()).where(
+                Pagamento.status == PagamentoStatus.CONFIRMADO,
+                Pagamento.confirmado_em.is_not(None),
+                Pagamento.confirmado_em >= ts0,
+                Pagamento.confirmado_em < ts1,
+            )
+        )
+        or 0
+    )
+    raw_counts = db.execute(
+        select(Agendamento.status, func.count()).where(filtro_agenda).group_by(Agendamento.status)
+    ).all()
     ag_keys: dict[str, int] = {}
     for st, ct in raw_counts:
         key = st.value if isinstance(st, AgendamentoStatus) else str(st)
         ag_keys[str(key)] = int(ct)
 
-    aguard_pay = db.scalar(select(func.count()).where(Agendamento.status == AgendamentoStatus.AGUARDANDO_PAGAMENTO)) or 0
-    em_run = db.scalar(select(func.count()).where(Agendamento.status == AgendamentoStatus.EM_ANDAMENTO)) or 0
-    confirm = db.scalar(select(func.count()).where(Agendamento.status == AgendamentoStatus.CONFIRMADO)) or 0
+    aguard_pay = (
+        db.scalar(
+            select(func.count()).where(
+                filtro_agenda,
+                Agendamento.status == AgendamentoStatus.AGUARDANDO_PAGAMENTO,
+            )
+        )
+        or 0
+    )
+    em_run = (
+        db.scalar(
+            select(func.count()).where(
+                filtro_agenda,
+                Agendamento.status == AgendamentoStatus.EM_ANDAMENTO,
+            )
+        )
+        or 0
+    )
+    confirm = (
+        db.scalar(
+            select(func.count()).where(
+                filtro_agenda,
+                Agendamento.status == AgendamentoStatus.CONFIRMADO,
+            )
+        )
+        or 0
+    )
 
-    now_sp = datetime.now(AGENDA_TZ).date()
-    start_day = datetime.combine(now_sp, time.min, tzinfo=AGENDA_TZ).astimezone(timezone.utc)
-    end_day = start_day + timedelta(days=1)
-    pix_hoje = db.scalar(
+    pix_periodo_cnt = db.scalar(
         select(func.count()).where(
             Pagamento.tipo == PagamentoTipo.TAXA_AGENDAMENTO,
             Pagamento.status == PagamentoStatus.CONFIRMADO,
             Pagamento.confirmado_em.is_not(None),
-            Pagamento.confirmado_em >= start_day,
-            Pagamento.confirmado_em < end_day,
+            Pagamento.confirmado_em >= ts0,
+            Pagamento.confirmado_em < ts1,
         )
     )
 
-    inicio_mes_sp = datetime.combine(date(now_sp.year, now_sp.month, 1), time.min, tzinfo=AGENDA_TZ).astimezone(timezone.utc)
-    if now_sp.month == 12:
-        fim_mes = datetime(now_sp.year + 1, 1, 1, tzinfo=timezone.utc)
-    else:
-        fim_mes = datetime(now_sp.year, now_sp.month + 1, 1, tzinfo=timezone.utc)
-    valor_mes_rows = db.execute(
+    valor_pix_periodo = db.scalar(
         select(func.coalesce(func.sum(Pagamento.valor), 0)).where(
             Pagamento.tipo == PagamentoTipo.TAXA_AGENDAMENTO,
             Pagamento.status == PagamentoStatus.CONFIRMADO,
             Pagamento.confirmado_em.is_not(None),
-            Pagamento.confirmado_em >= inicio_mes_sp,
-            Pagamento.confirmado_em < fim_mes,
+            Pagamento.confirmado_em >= ts0,
+            Pagamento.confirmado_em < ts1,
         )
-    ).scalar_one()
+    )
     baias_ativas = db.scalar(select(func.count()).select_from(Baia).where(Baia.ativo.is_(True))) or 0
     notif_nao_lidas = db.scalar(select(func.count()).select_from(Notificacao).where(Notificacao.lida.is_(False)))
     now_utc = datetime.now(timezone.utc)
@@ -1810,16 +2022,22 @@ def dashboard(resumo_staff: StaffUser, db: DbSession) -> dict[str, Any]:  # noqa
     )
 
     return {
+        "intervalo": intervalo,
+        "inicio_periodo_utc_iso": ts0.isoformat(),
+        "fim_periodo_utc_exc_iso": ts1.isoformat(),
         "total_agendamentos": total_ag,
         "total_clientes": total_cli,
+        "total_pagamentos_confirmados_periodo": total_pg,
         "total_pagamentos": total_pg,
         "por_status": ag_keys,
         "aguardando_pagamento": aguard_pay,
         "confirmados_agenda": confirm,
         "em_andamento": em_run,
         "baias_ativas": baias_ativas,
-        "pix_taxa_confirmados_hoje": int(pix_hoje or 0),
-        "valor_pix_taxas_confirmadas_mes_reais": str(valor_mes_rows or Decimal("0")),
+        "pix_taxa_confirmados_periodo": int(pix_periodo_cnt or 0),
+        "pix_taxa_confirmados_hoje": int(pix_periodo_cnt or 0),
+        "valor_pix_taxas_confirmadas_periodo_reais": str(valor_pix_periodo or Decimal("0")),
+        "valor_pix_taxas_confirmadas_mes_reais": str(valor_pix_periodo or Decimal("0")),
         "notificacoes_nao_lidas_sistema": int(notif_nao_lidas or 0),
         "agendamentos_atrasados_abertos": int(atrasadas),
     }
