@@ -40,7 +40,7 @@ from app.models.enums import (
     UserRole,
 )
 from app.security import create_access_token, hash_password, verify_password
-from app.settings import JWT_EXPIRE_MINUTES, PIX_TAXA_AGENDAMENTO_REAIS
+from app.settings import JWT_EXPIRE_MINUTES, KANBAN_DEFAULT_DIA_ISO, PIX_TAXA_AGENDAMENTO_REAIS
 
 router = APIRouter()
 AGENDA_TZ = ZoneInfo("America/Sao_Paulo")
@@ -1392,6 +1392,9 @@ def kanban_meu_dia(
             day_local = date(int(y), int(m), int(dd))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="Use dia_iso=YYYY-MM-DD") from exc
+    elif KANBAN_DEFAULT_DIA_ISO:
+        y, m, dd = KANBAN_DEFAULT_DIA_ISO.split("-", 2)
+        day_local = date(int(y), int(m), int(dd))
     else:
         day_local = datetime.now(AGENDA_TZ).date()
 
@@ -1442,6 +1445,9 @@ def kanban_visao_equipe(admin: AdminUser, db: DbSession, dia_iso: Annotated[str 
             day_local = date(int(y), int(m), int(dd))
         except ValueError as exc:
             raise HTTPException(status_code=400, detail="dia_iso YYYY-MM-DD") from exc
+    elif KANBAN_DEFAULT_DIA_ISO:
+        y, m, dd = KANBAN_DEFAULT_DIA_ISO.split("-", 2)
+        day_local = date(int(y), int(m), int(dd))
     else:
         day_local = datetime.now(AGENDA_TZ).date()
 

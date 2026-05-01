@@ -460,8 +460,17 @@
         <pre class="dump" id="staffAgendaDump"></pre>
       </section>
       <section id="staff-kanban-me" class="hidden">
-        <header class="page-title"><h2>Meu kanban</h2><span>O que você tem nas colunas · dia em São Paulo</span></header>
-        <button type="button" class="btn btn-primary" style="max-width:220px;margin-bottom:.75rem" onclick="staffLoadKanbanMine()">Atualizar</button>
+        <header class="page-title"><h2>Meu kanban</h2><span id="kmeSubtitulo">Colunas do dia · fuso São Paulo</span></header>
+        <div class="card" style="margin-bottom:.75rem;max-width:min(100%,520px)">
+          <small>Dia do quadro (agendamentos com início neste dia local)</small>
+          <div style="display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin-top:.35rem">
+            <label style="margin:0">Data <input type="date" id="kmeDiaIso" style="margin-left:.25rem"></label>
+            <button type="button" class="mb-go" onclick="kmeSetDiaHoje()">Hoje</button>
+            <button type="button" class="mb-go" onclick="kmeSetDiaPrimeiroDoMes()">1º do mês</button>
+            <button type="button" class="btn btn-primary" onclick="staffLoadKanbanMine()">Atualizar</button>
+          </div>
+          <p class="hint" style="margin:.45rem 0 0;font-size:.78rem;border:none;padding:0;background:transparent">O servidor filtra por <code>dia_iso</code> (AAAA-MM-DD). O seed de demonstração cria serviços em <strong>hoje</strong> e <strong>ontem</strong> --- para ver cartões, escolha <strong>Hoje</strong> ou a data em que existirem agendamentos.</p>
+        </div>
         <div class="cards" id="staffFuncCards" style="margin-bottom:.75rem"></div>
         <div class="small-grid">
           <div class="card"><small>Tipos de lavagem (30 dias)</small><div id="staffFuncTiposBars" class="bars"></div></div>
@@ -916,7 +925,10 @@
 
       if (page === "agenda") staffLoadAgenda();
       else if (page === "dash") staffLoadDashboard();
-      else if (page === "kme") staffLoadKanbanMine();
+      else if (page === "kme") {
+        kmeInitDiaCampo();
+        staffLoadKanbanMine();
+      }
       else if (page === "tip") staffLoadTiposAdmin();
       else if (page === "cfg") staffLoadConfigLoja();
     }
@@ -1147,9 +1159,42 @@
       }
     }
 
+    function kmeQueryDiaIso() {
+      const v = ($("kmeDiaIso")?.value || "").trim();
+      return v ? `?dia_iso=${encodeURIComponent(v)}` : "";
+    }
+
+    function kmeInitDiaCampo() {
+      const el = $("kmeDiaIso");
+      if (!el || el.value) return;
+      const n = new Date();
+      el.value = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+    }
+
+    function kmeSetDiaHoje() {
+      const el = $("kmeDiaIso");
+      if (!el) return;
+      const n = new Date();
+      el.value = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`;
+      staffLoadKanbanMine();
+    }
+
+    function kmeSetDiaPrimeiroDoMes() {
+      const el = $("kmeDiaIso");
+      if (!el) return;
+      const n = new Date();
+      el.value = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-01`;
+      staffLoadKanbanMine();
+    }
+
     async function staffLoadKanbanMine() {
       try {
-        const kb = await api("GET", "/api/funcionario/me/kanban");
+        kmeInitDiaCampo();
+        const qs = kmeQueryDiaIso();
+        const kb = await api("GET", "/api/funcionario/me/kanban" + qs);
+        const dl = kb.dia_local || "";
+        const st = $("kmeSubtitulo");
+        if (st) st.textContent = dl ? `Dia ${dl} · São Paulo` : "Colunas do dia · fuso São Paulo";
         const b = $("staffKanbanMeBoard");
         state.kanbanCardById = {};
         if (b) renderKanbanPainel(b, kb.colunas, true);

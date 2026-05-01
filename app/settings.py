@@ -1,5 +1,5 @@
 import os
-
+from datetime import date
 from decimal import Decimal
 
 from dotenv import load_dotenv
@@ -24,3 +24,23 @@ def _jwt_expire_minutes() -> int:
 JWT_EXPIRE_MINUTES: int = _jwt_expire_minutes()
 
 PIX_TAXA_AGENDAMENTO_REAIS: Decimal = Decimal(os.getenv("PIX_TAXA_AGENDAMENTO", "10.00"))
+
+
+def _optional_date_iso_env(name: str) -> str | None:
+    """AAAA-MM-DD ou vazio. Usado para demo (ex.: dia fixo do kanban)."""
+    raw = (os.getenv(name) or "").strip()
+    if not raw:
+        return None
+    parts = raw.split("-", 2)
+    if len(parts) != 3:
+        return None
+    try:
+        y, m, d = int(parts[0]), int(parts[1]), int(parts[2])
+        date(y, m, d)  # valida
+    except ValueError:
+        return None
+    return f"{y:04d}-{m:02d}-{d:02d}"
+
+
+# Quando definido e a requisição não envia dia_iso, o kanban usa este dia (demo / gravação).
+KANBAN_DEFAULT_DIA_ISO: str | None = _optional_date_iso_env("KANBAN_DEFAULT_DIA_ISO")
